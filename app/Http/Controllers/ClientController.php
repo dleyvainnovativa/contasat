@@ -125,8 +125,17 @@ class ClientController extends Controller
             ],
             'razon_social'     => ['required', 'string', 'max:255'],
             'nombre_comercial' => ['nullable', 'string', 'max:255'],
-            'regimen_fiscal'   => ['required', Rule::in(['fisica', 'moral'])],
+            'regimen_fiscal'   => ['required', Rule::in(['fisica', 'moral'])],  // tipo persona
+            'tipo_sociedad'    => ['nullable', 'string', 'max:150'],
+            'regimen_sat'      => ['nullable', 'string', 'max:150'],
+            'registro_patronal' => ['nullable', 'string', 'max:50'],
             'codigo_postal'    => ['nullable', 'string', 'size:5'],
+            'nombre_vialidad'  => ['nullable', 'string', 'max:255'],
+            'num_ext'          => ['nullable', 'string', 'max:30'],
+            'num_int'          => ['nullable', 'string', 'max:30'],
+            'nombre_colonia'   => ['nullable', 'string', 'max:255'],
+            'municipio'        => ['nullable', 'string', 'max:255'],
+            'entidad_federativa' => ['nullable', 'string', 'max:255'],
             // Inicio de operaciones: month/year the client began. Must be the
             // current month or earlier — never a future period. The form submits
             // the first day of the month; we validate it's not after today.
@@ -159,6 +168,11 @@ class ClientController extends Controller
 
         // The file inputs aren't columns.
         unset($data['efirma_cer'], $data['csd_cer']);
+
+        // Tipo de sociedad only applies to personas morales.
+        if (($data['regimen_fiscal'] ?? null) === 'fisica') {
+            $data['tipo_sociedad'] = null;
+        }
 
         return $data;
     }

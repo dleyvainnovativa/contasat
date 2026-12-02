@@ -80,8 +80,15 @@
 </div>
 
 <div class="d-flex align-items-center justify-content-between mb-3 flex-wrap gap-2" data-reveal>
-    <form method="GET" class="d-flex align-items-center gap-2">
-        <label class="as-muted" style="font-size:12.5px;">Tipo</label>
+    <form method="GET" class="d-flex align-items-center gap-2 flex-wrap">
+        <label class="as-muted" style="font-size:12.5px;">Tipo SAT</label>
+        <select name="tipo_sat" class="form-select form-select-sm" style="width:auto;" onchange="this.form.submit()">
+            <option value="">Todos</option>
+            @foreach($tiposSat as $code => $label)
+            <option value="{{ $code }}" @selected($tipoSat===$code)>{{ $code }} · {{ $label }}</option>
+            @endforeach
+        </select>
+        <label class="as-muted ms-2" style="font-size:12.5px;">Origen</label>
         <select name="tipo" class="form-select form-select-sm" style="width:auto;" onchange="this.form.submit()">
             <option value="">Todos</option>
             @foreach($tipoLabels as $key => $label)
@@ -97,7 +104,8 @@
         <thead>
             <tr>
                 <th>Núm.</th>
-                <th>Tipo</th>
+                <th>Tipo SAT</th>
+                <th>Origen</th>
                 <th>Factura</th>
                 <th>Contraparte</th>
                 <th>Fecha</th>
@@ -115,8 +123,18 @@
             ? ($isEmitida ? ($inv->receptor_nombre ?: $inv->receptor_rfc) : ($inv->emisor_nombre ?: $inv->emisor_rfc))
             : '—';
             @endphp
+            @php
+            $satClass = ['Dr' => 's-info', 'Ig' => 's-success', 'Eg' => 's-warning'][$pol->tipo_sat] ?? 's-muted';
+            @endphp
             <tr data-poliza="{{ $pol->id }}">
-                <td class="data" style="font-weight:600;">{{ $pol->num_iden }}</td>
+                <td class="data" style="font-weight:600;">{{ $pol->folio ?? $pol->num_iden }}</td>
+                <td>
+                    @if($pol->tipo_sat)
+                    <span class="badge-status {{ $satClass }}" style="font-size:10.5px;">{{ $pol->tipo_sat }} · {{ $pol->tipoSatLabel() }}</span>
+                    @else
+                    <span class="as-muted">—</span>
+                    @endif
+                </td>
                 <td>{{ $pol->tipoLabel() }}</td>
                 <td class="data">{{ $inv ? ($inv->serie . $inv->folio) : '—' }}</td>
                 <td style="max-width:240px; overflow:hidden; text-overflow:ellipsis;" title="{{ $contraparte }}">{{ $contraparte }}</td>
@@ -133,7 +151,7 @@
             </tr>
             @empty
             <tr>
-                <td colspan="8" class="as-muted" style="text-align:center; padding:2rem;">
+                <td colspan="9" class="as-muted" style="text-align:center; padding:2rem;">
                     No hay asientos generados en este periodo.
                 </td>
             </tr>
@@ -142,7 +160,7 @@
         @if($polizas->isNotEmpty())
         <tfoot>
             <tr class="as-foot">
-                <td colspan="5">Totales ({{ $totals['count'] }} pólizas)</td>
+                <td colspan="6">Totales ({{ $totals['count'] }} pólizas)</td>
                 <td class="as-num">${{ number_format($totals['cargo'], 2) }}</td>
                 <td class="as-num">${{ number_format($totals['abono'], 2) }}</td>
                 <td></td>
@@ -187,7 +205,7 @@
 
                     const detail = document.createElement('tr');
                     detail.className = 'as-detail';
-                    detail.innerHTML = `<td colspan="8"><table>
+                    detail.innerHTML = `<td colspan="9"><table>
                         <thead><tr>
                             <th style="padding:.4rem .75rem;">Cuenta</th><th>Nombre</th><th>Concepto</th>
                             <th class="as-num">Cargo</th><th class="as-num">Abono</th>

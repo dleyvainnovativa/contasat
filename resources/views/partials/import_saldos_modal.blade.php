@@ -89,6 +89,7 @@
             case 'self':     return '<span class="badge-status s-info" style="font-size:10px;">Cargo directo</span>';
             case 'update':   return '<span class="badge-status s-info" style="font-size:10px;">Asignar saldo</span>';
             case 'conflict': return '<span class="badge-status s-warning" style="font-size:10px;">Conflicto: sobrescribir</span>';
+            case 'ambiguous':return '<span class="badge-status s-danger" style="font-size:10px;">Nombre ambiguo</span>';
             case 'error':    return '<span class="badge-status s-danger" style="font-size:10px;">Sin cuenta padre</span>';
             default:         return status;
         }
@@ -108,7 +109,7 @@
                 <td class="data text-muted">${r.rfc || '—'}</td>
                 <td class="text-end data">${Number(r.saldo).toLocaleString('es-MX', {minimumFractionDigits: 2})}</td>
                 <td class="data text-muted">${(r.month && r.year) ? String(r.month).padStart(2,'0') + '/' + r.year : '—'}</td>
-                <td>${badge(r.status)}${note}</td>`;
+                <td>${badge(r.status)}${r.name_differs ? ' <span class="badge-status s-warning" style="font-size:10px;">Nombre distinto</span>' : ''}${note}</td>`;
             rowsBody.appendChild(tr);
         });
         rowsBody.querySelectorAll('.is-row').forEach(c => c.addEventListener('change', refreshSummary));

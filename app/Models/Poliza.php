@@ -17,6 +17,12 @@ class Poliza extends Model
         'period_id',
         'invoice_id',
         'tipo',
+        'tipo_sat',
+        'folio',
+        'estado',
+        'origen',
+        'capturado_por',
+        'reversa_de_id',
         'num_iden',
         'fecha',
         'concepto',
@@ -32,10 +38,44 @@ class Poliza extends Model
     {
         return [
             'fecha'       => 'date',
+            'folio'       => 'integer',
             'total_cargo' => 'decimal:2',
             'total_abono' => 'decimal:2',
             'cuadra'      => 'boolean',
         ];
+    }
+
+    /** SAT póliza types: código => label. */
+    public const TIPOS_SAT = [
+        'Dr' => 'Diario',
+        'Ig' => 'Ingreso',
+        'Eg' => 'Egreso',
+    ];
+
+    /**
+     * The SAT type (Dr/Ig/Eg) for an origen `tipo`. Provisión and provisión de
+     * gasto (nómina included) are Diario; cobro is Ingreso; every pago/egreso is
+     * Egreso. Unknown => null. Centralized here so the backfill and the póliza
+     * generators agree.
+     */
+    public static function tipoSatFor(string $tipo): ?string
+    {
+        return match ($tipo) {
+            'provision', 'provision_gasto' => 'Dr',
+            'cobro'                        => 'Ig',
+            'pago_gasto', 'egreso', 'pago' => 'Eg',
+            default                        => null,
+        };
+    }
+
+    /** The origen bucket for an auto-generated póliza's `tipo`. */
+    public static function origenFor(string $tipo): ?string
+    {
+        return match ($tipo) {
+            'provision', 'provision_gasto' => 'factura',
+            'cobro', 'pago_gasto', 'egreso', 'pago' => 'conciliacion',
+            default => null,
+        };
     }
 
     public function client(): BelongsTo
@@ -53,6 +93,23 @@ class Poliza extends Model
     public function lines(): HasMany
     {
         return $this->hasMany(PolizaLine::class);
+    }
+
+    public function capturadoPor(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'capturado_por');
+    }
+
+    /** The póliza this one reverses (null for an ordinary póliza). */
+    public function reversaDe(): BelongsTo
+    {
+        return $this->belongsTo(Poliza::class, 'reversa_de_id');
+    }
+
+    /** Human label for the SAT type, e.g. 'Dr' => 'Diario'. */
+    public function tipoSatLabel(): ?string
+    {
+        return $this->tipo_sat ? (self::TIPOS_SAT[$this->tipo_sat] ?? $this->tipo_sat) : null;
     }
 
     public function tipoLabel(): string

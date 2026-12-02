@@ -20,12 +20,21 @@ use RuntimeException;
  * parent's naturaleza / nivel / agrupador, takes the row's Descripción as its
  * name, and stores the Saldo Inicial. es_afectable = true, auto_generada = false.
  *
- * RFC de-duplication: if a row carries an RFC and a child already exists under
- * the same parent with that RFC — including subaccounts previously minted from
- * invoices (CounterpartyAccountService) — it's treated as the SAME account:
+ * De-duplication ladder (per parent). A row is matched to an existing child by
+ * identity, strongest first:
+ *   1. RFC — if the row carries an RFC and a child under the same parent has it
+ *      (including subaccounts previously minted from invoices by
+ *      CounterpartyAccountService), that is the SAME account. RFC wins: a row
+ *      whose RFC matches nobody is NEW even if a name collides (different entity).
+ *      If the file's description differs from the stored name, it's surfaced
+ *      (name_differs) but the stored name is kept.
+ *   2. Name — a row WITHOUT an RFC matches by normalized name (case/accent
+ *      insensitive) under the parent, so re-importing a no-RFC file updates the
+ *      same child instead of minting duplicates. Two children sharing that name
+ *      is ambiguous: the row is flagged and not importable.
+ * A match resolves to:
  *   - existing saldo is 0/empty  -> set it (status "update")
  *   - existing saldo is non-zero -> conflict; the user chooses override / ignore
- * Rows without an RFC can't be de-duplicated, so they always create a new child.
  *
  * Two steps, stateless (no file is persisted): parse() returns a preview the
  * user checks/unchecks; commit() applies exactly the rows the browser sends back,
@@ -110,19 +119,35 @@ class SaldosInicialesImportService
                 continue;
             }
 
-            // RFC match under this parent?
-            $existing = $rfc ? $this->existingByRfc($parent->id, $client->id, $rfc) : null;
+            // Identity match under this parent (RFC first, then name).
+            $match = $this->findExisting($parent->id, $client->id, $rfc, $row['descripcion']);
+
+            if ($match['ambiguous']) {
+                $preview[] = array_merge($entry, [
+                    'status'          => 'ambiguous',
+                    'importable'      => false,
+                    'default_checked' => false,
+                    'note'            => "Hay más de una cuenta llamada «{$row['descripcion']}» bajo {$codigo}. Resuélvelo manualmente.",
+                ]);
+                continue;
+            }
+
+            $existing = $match['account'];
 
             if ($existing) {
-                $hasSaldo = (float) $existing->saldo_inicial != 0.0;
+                $hasSaldo  = (float) $existing->saldo_inicial != 0.0;
+                $nameNote  = $match['name_differs']
+                    ? " El nombre del archivo difiere del registrado («{$existing->nombre}»); se conserva el actual."
+                    : '';
                 $preview[] = array_merge($entry, [
                     'status'          => $hasSaldo ? 'conflict' : 'update',
                     'existing_numero' => $existing->numero_cuenta,
                     'existing_saldo'  => (float) $existing->saldo_inicial,
                     'default_checked' => ! $hasSaldo,  // conflict defaults to ignore
-                    'note'            => $hasSaldo
+                    'name_differs'    => $match['name_differs'],
+                    'note'            => ($hasSaldo
                         ? "Ya existe {$existing->numero_cuenta} con saldo. Marca para sobrescribir."
-                        : "Coincide con {$existing->numero_cuenta}; se asignará el saldo.",
+                        : "Coincide con {$existing->numero_cuenta}; se asignará el saldo.") . $nameNote,
                 ]);
                 continue;
             }
@@ -206,23 +231,28 @@ class SaldosInicialesImportService
                     continue;
                 }
 
-                // RFC match => update existing (honour override on conflict).
-                if ($rfc) {
-                    $existing = $this->existingByRfc($parent->id, $client->id, $rfc);
-                    if ($existing) {
-                        $hasSaldo = (float) $existing->saldo_inicial != 0.0;
-                        if ($hasSaldo && $action !== 'override') {
-                            $summary['skipped']++;      // ignore
-                            continue;
-                        }
-                        $existing->update([
-                            'saldo_inicial'       => $saldo,
-                            'saldo_inicial_year'  => $year,
-                            'saldo_inicial_month' => $month,
-                        ]);
-                        $summary['updated']++;
+                // Identity match (RFC first, then name) => update existing.
+                $match = $this->findExisting($parent->id, $client->id, $rfc, $descripcion);
+                if ($match['ambiguous']) {
+                    $summary['skipped']++;
+                    $summary['errors'][] = "Nombre ambiguo «{$descripcion}» bajo {$codigo}; no se importó.";
+                    continue;
+                }
+                $existing = $match['account'];
+                if ($existing) {
+                    $hasSaldo = (float) $existing->saldo_inicial != 0.0;
+                    if ($hasSaldo && $action !== 'override') {
+                        $summary['skipped']++;      // ignore
                         continue;
                     }
+                    // The stored name is kept; only the saldo (and its period) move.
+                    $existing->update([
+                        'saldo_inicial'       => $saldo,
+                        'saldo_inicial_year'  => $year,
+                        'saldo_inicial_month' => $month,
+                    ]);
+                    $summary['updated']++;
+                    continue;
                 }
 
                 // New child under the parent.
@@ -265,12 +295,53 @@ class SaldosInicialesImportService
             ->first();
     }
 
-    private function existingByRfc(int $parentId, int $clientId, string $rfc): ?Account
+    /**
+     * Resolve an incoming row to an existing child account under $parentId.
+     * RFC is the strongest identity and wins outright: if the row has an RFC,
+     * only an RFC match counts (a name collision is a different entity, so the
+     * row is treated as new). Without an RFC, fall back to a normalized-name
+     * match; two children sharing that name is ambiguous.
+     *
+     * @return array{account:?Account, ambiguous:bool, name_differs:bool}
+     */
+    private function findExisting(int $parentId, int $clientId, ?string $rfc, string $descripcion): array
     {
-        return Account::clientOwned($clientId)
+        $none = ['account' => null, 'ambiguous' => false, 'name_differs' => false];
+
+        // 1) RFC — authoritative. No fallback to name when an RFC is present.
+        if ($rfc) {
+            $byRfc = Account::clientOwned($clientId)
+                ->where('parent_id', $parentId)
+                ->where('rfc_asociado', $rfc)
+                ->first();
+
+            if (! $byRfc) {
+                return $none;
+            }
+
+            $nameDiffers = $descripcion !== ''
+                && $this->norm($byRfc->nombre) !== $this->norm($descripcion);
+
+            return ['account' => $byRfc, 'ambiguous' => false, 'name_differs' => $nameDiffers];
+        }
+
+        // 2) Name — normalized, case/accent-insensitive, scoped to the parent.
+        $target = $this->norm($descripcion);
+        if ($target === '') {
+            return $none;
+        }
+
+        $candidates = Account::clientOwned($clientId)
             ->where('parent_id', $parentId)
-            ->where('rfc_asociado', $rfc)
-            ->first();
+            ->get()
+            ->filter(fn (Account $a) => $this->norm($a->nombre) === $target)
+            ->values();
+
+        if ($candidates->count() > 1) {
+            return ['account' => null, 'ambiguous' => true, 'name_differs' => false];
+        }
+
+        return ['account' => $candidates->first(), 'ambiguous' => false, 'name_differs' => false];
     }
 
     /** Highest numeric suffix already used by children of $parentId (global + client). */

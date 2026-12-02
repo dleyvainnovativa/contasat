@@ -46,6 +46,7 @@ class ProvisionCobroService
 
     public function __construct(
         private readonly CounterpartyAccountService $counterparty,
+        private readonly PolizaFolioService $folios,
     ) {}
 
     /**
@@ -381,6 +382,9 @@ class ProvisionCobroService
             'total_abono' => round($abono, 2),
             'cuadra'      => abs($cargo - $abono) < 0.01,
         ]);
+
+        // Stamp the SAT type (Dr/Ig/Eg), origen, and the shared per-month folio.
+        $this->folios->stamp($poliza);
     }
 
     /** @return array<string,mixed>|null */

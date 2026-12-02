@@ -112,6 +112,31 @@ class Poliza extends Model
         return $this->tipo_sat ? (self::TIPOS_SAT[$this->tipo_sat] ?? $this->tipo_sat) : null;
     }
 
+    public function scopeManual($query)
+    {
+        return $query->where('origen', 'manual');
+    }
+
+    public function isManual(): bool
+    {
+        return $this->origen === 'manual';
+    }
+
+    public function isBorrador(): bool
+    {
+        return $this->estado === 'borrador';
+    }
+
+    /**
+     * A póliza can be edited in place only while it is a manual draft. Once it is
+     * guardada (folio assigned), corrections go through a reversing póliza — the
+     * same principle the client's notes describe ("como git revert").
+     */
+    public function isEditable(): bool
+    {
+        return $this->isManual() && $this->isBorrador();
+    }
+
     public function tipoLabel(): string
     {
         return match ($this->tipo) {

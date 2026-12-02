@@ -145,6 +145,12 @@ Route::middleware('firebase')->group(function () {
     Route::post('/calendario/{activityKey}/upload', [\App\Http\Controllers\ActivityCalendarController::class, 'upload'])->name('calendario.upload');
     Route::get('/calendario/{activityKey}/document', [\App\Http\Controllers\ActivityCalendarController::class, 'document'])->name('calendario.document');
     Route::get('/asientos', [\App\Http\Controllers\PolizaSummaryController::class, 'index'])->name('asientos.index');
+    // Manual capture (pólizas de diario). Declared before the {poliza} wildcard
+    // so '/asientos/nueva' isn't captured as a póliza id.
+    Route::get('/asientos/nueva', [\App\Http\Controllers\PolizaManualController::class, 'create'])->name('asientos.create');
+    Route::post('/asientos', [\App\Http\Controllers\PolizaManualController::class, 'store'])->name('asientos.store');
+    Route::get('/asientos/{poliza}/editar', [\App\Http\Controllers\PolizaManualController::class, 'edit'])->name('asientos.edit');
+    Route::put('/asientos/{poliza}', [\App\Http\Controllers\PolizaManualController::class, 'update'])->name('asientos.update');
     Route::get('/asientos/{poliza}', [\App\Http\Controllers\PolizaSummaryController::class, 'show'])->name('asientos.show');
 
 

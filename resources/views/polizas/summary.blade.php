@@ -96,7 +96,10 @@
             @endforeach
         </select>
     </form>
-    <div class="as-muted" style="font-size:12px;">{{ $totals['count'] }} pólizas</div>
+    <div class="d-flex align-items-center gap-2">
+        <span class="as-muted" style="font-size:12px;">{{ $totals['count'] }} pólizas</span>
+        <a href="{{ route('asientos.create') }}" class="btn btn-brand btn-sm">+ Nueva póliza</a>
+    </div>
 </div>
 
 <div class="as-wrap" data-reveal>
@@ -127,7 +130,15 @@
             $satClass = ['Dr' => 's-info', 'Ig' => 's-success', 'Eg' => 's-warning'][$pol->tipo_sat] ?? 's-muted';
             @endphp
             <tr data-poliza="{{ $pol->id }}">
-                <td class="data" style="font-weight:600;">{{ $pol->folio ?? $pol->num_iden }}</td>
+                <td class="data" style="font-weight:600;">
+                    {{ $pol->folio ?? $pol->num_iden ?? '—' }}
+                    @if($pol->isBorrador())
+                    <span class="badge-status s-secondary" style="font-size:9.5px;">Borrador</span>
+                    @endif
+                    @if($pol->isEditable())
+                    <a href="{{ route('asientos.edit', $pol) }}" onclick="event.stopPropagation()" class="as-muted" style="font-size:11px; display:block; font-weight:500;">Editar</a>
+                    @endif
+                </td>
                 <td>
                     @if($pol->tipo_sat)
                     <span class="badge-status {{ $satClass }}" style="font-size:10.5px;">{{ $pol->tipo_sat }} · {{ $pol->tipoSatLabel() }}</span>

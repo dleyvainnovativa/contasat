@@ -1,0 +1,219 @@
+@extends('layouts.app')
+@section('title', ($poliza ? 'Editar póliza' : 'Nueva póliza') . ' · ContaSAT')
+
+@section('content')
+@php
+    $isEdit     = (bool) $poliza;
+    $action     = $isEdit ? route('asientos.update', $poliza) : route('asientos.store');
+    $monthStart = sprintf('%04d-%02d-01', $period->year, $period->month);
+    $monthEnd   = date('Y-m-t', strtotime($monthStart));
+    $today      = date('Y-m-d');
+    $defaultFecha = old('fecha')
+        ?? optional($poliza?->fecha)->format('Y-m-d')
+        ?? (($today >= $monthStart && $today <= $monthEnd) ? $today : $monthStart);
+
+    // Shared <option> list for every account select.
+    $accountOptions = '<option value="">Selecciona cuenta…</option>';
+    foreach ($accounts as $acc) {
+        $accountOptions .= '<option value="' . $acc->id . '">' . e($acc->full_label) . '</option>';
+    }
+
+    // Initial rows: from old() on a validation bounce, else the póliza, else two blanks.
+    $initialLines = collect(old('lines'));
+    if ($initialLines->isEmpty()) {
+        $initialLines = $isEdit
+            ? $poliza->lines->map(fn ($l) => [
+                'account_id' => $l->account_id,
+                'concepto'   => $l->concepto,
+                'cargo'      => (float) $l->cargo > 0 ? rtrim(rtrim(number_format($l->cargo, 2, '.', ''), '0'), '.') : '',
+                'abono'      => (float) $l->abono > 0 ? rtrim(rtrim(number_format($l->abono, 2, '.', ''), '0'), '.') : '',
+            ])
+            : collect([['account_id' => '', 'concepto' => '', 'cargo' => '', 'abono' => ''],
+                       ['account_id' => '', 'concepto' => '', 'cargo' => '', 'abono' => '']]);
+    }
+@endphp
+
+<style>
+    .mp-wrap { max-width: 1100px; margin: 0 auto; }
+    .mp-card { border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); padding: 1.1rem 1.25rem; }
+    .mp-head { display: grid; grid-template-columns: 160px 170px 1fr; gap: 1rem; }
+    .mp-grid { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; margin-top: .4rem; }
+    .mp-grid th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); padding: .4rem .5rem; border-bottom: 1px solid var(--border); }
+    .mp-grid td { padding: .35rem .5rem; vertical-align: top; }
+    .mp-grid td.num input { text-align: right; }
+    .mp-grid .form-control, .mp-grid .form-select { width: 100%; }
+    .mp-foot { display: flex; justify-content: flex-end; gap: 2rem; align-items: center; margin-top: .6rem; padding-top: .6rem; border-top: 1px solid var(--border); font-size: 13px; }
+    .mp-foot .amt { font-variant-numeric: tabular-nums; font-weight: 600; min-width: 120px; text-align: right; display: inline-block; }
+    .mp-diff.ok { color: var(--success, #19c37d); }
+    .mp-diff.bad { color: var(--danger, #e5484d); }
+    .mp-actions { display: flex; justify-content: space-between; align-items: center; margin-top: 1rem; }
+    .mp-errors { border: 1px solid var(--danger, #e5484d); border-radius: var(--radius-lg); padding: .6rem .9rem; margin-bottom: 1rem; color: var(--danger, #e5484d); font-size: 13px; }
+    .mp-col-acc { width: 42%; } .mp-col-con { width: 30%; } .mp-col-amt { width: 12%; } .mp-col-x { width: 36px; }
+</style>
+
+<div class="mp-wrap">
+    <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:1rem;">
+        <h1 style="font-size:19px; margin:0;">{{ $isEdit ? 'Editar póliza' : 'Nueva póliza' }} <span class="as-muted" style="font-size:13px;">· {{ $period->label ?? ($period->month.'/'.$period->year) }}</span></h1>
+        <a href="{{ route('asientos.index') }}" class="btn btn-soft btn-sm">Volver</a>
+    </div>
+
+    @if ($errors->any())
+        <div class="mp-errors">
+            @foreach ($errors->unique() as $message)
+                <div>{{ $message }}</div>
+            @endforeach
+        </div>
+    @endif
+
+    <form method="POST" action="{{ $action }}" id="mpForm">
+        @csrf
+        @if ($isEdit) @method('PUT') @endif
+
+        <div class="mp-card">
+            <div class="mp-head">
+                <div>
+                    <label class="form-label">Tipo SAT</label>
+                    <select name="tipo_sat" class="form-select" required>
+                        @foreach ($tiposSat as $code => $label)
+                            <option value="{{ $code }}" @selected(old('tipo_sat', $poliza?->tipo_sat) === $code)>{{ $code }} · {{ $label }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div>
+                    <label class="form-label">Fecha</label>
+                    <input type="date" name="fecha" class="form-control" value="{{ $defaultFecha }}"
+                           min="{{ $monthStart }}" max="{{ $monthEnd }}" required>
+                </div>
+                <div>
+                    <label class="form-label">Concepto</label>
+                    <input type="text" name="concepto" class="form-control" maxlength="255"
+                           value="{{ old('concepto', $poliza?->concepto) }}" placeholder="Concepto de la póliza" required>
+                </div>
+            </div>
+
+            <table class="mp-grid">
+                <thead>
+                    <tr>
+                        <th class="mp-col-acc">Cuenta</th>
+                        <th class="mp-col-con">Concepto del movimiento</th>
+                        <th class="mp-col-amt" style="text-align:right;">Cargo</th>
+                        <th class="mp-col-amt" style="text-align:right;">Abono</th>
+                        <th class="mp-col-x"></th>
+                    </tr>
+                </thead>
+                <tbody id="mpLines">
+                    @foreach ($initialLines as $i => $l)
+                    <tr class="mp-row">
+                        <td class="mp-col-acc">
+                            <select class="form-select mp-acc" data-account="{{ $l['account_id'] ?? '' }}">{!! $accountOptions !!}</select>
+                        </td>
+                        <td class="mp-col-con"><input type="text" class="form-control mp-con" maxlength="255" value="{{ $l['concepto'] ?? '' }}"></td>
+                        <td class="mp-col-amt num"><input type="number" step="0.01" min="0" class="form-control mp-cargo" value="{{ $l['cargo'] ?? '' }}"></td>
+                        <td class="mp-col-amt num"><input type="number" step="0.01" min="0" class="form-control mp-abono" value="{{ $l['abono'] ?? '' }}"></td>
+                        <td class="mp-col-x"><button type="button" class="btn btn-soft btn-sm mp-del" title="Quitar">✕</button></td>
+                    </tr>
+                    @endforeach
+                </tbody>
+            </table>
+
+            <div style="margin-top:.5rem;">
+                <button type="button" class="btn btn-soft btn-sm" id="mpAddRow">+ Agregar partida</button>
+            </div>
+
+            <div class="mp-foot">
+                <div>No. de partidas: <span class="amt" id="mpCount">0</span></div>
+                <div>Cargos: <span class="amt" id="mpCargo">0.00</span></div>
+                <div>Abonos: <span class="amt" id="mpAbono">0.00</span></div>
+                <div>Diferencia: <span class="amt mp-diff" id="mpDiff">0.00</span></div>
+            </div>
+        </div>
+
+        <div class="mp-actions">
+            <span class="as-muted" style="font-size:12px;">Un borrador puede quedar incompleto. Guardar asigna el folio y exige que la póliza cuadre.</span>
+            <div style="display:flex; gap:.6rem;">
+                <button type="submit" name="action" value="borrador" class="btn btn-soft">Guardar borrador</button>
+                <button type="submit" name="action" value="guardar" class="btn btn-brand" id="mpSave">Guardar</button>
+            </div>
+        </div>
+    </form>
+</div>
+
+<script>
+(function () {
+    const tbody   = document.getElementById('mpLines');
+    const addBtn  = document.getElementById('mpAddRow');
+    const optsHtml = {!! json_encode($accountOptions) !!};
+    let rowIndex = 0;
+
+    function money(v) { return (Math.round((parseFloat(v) || 0) * 100) / 100); }
+
+    function recalc() {
+        let cargo = 0, abono = 0, count = 0;
+        tbody.querySelectorAll('.mp-row').forEach(row => {
+            const acc = row.querySelector('.mp-acc').value;
+            const c = money(row.querySelector('.mp-cargo').value);
+            const a = money(row.querySelector('.mp-abono').value);
+            if (acc && (c > 0 || a > 0)) count++;
+            cargo += c; abono += a;
+        });
+        const diff = Math.round((cargo - abono) * 100) / 100;
+        document.getElementById('mpCount').textContent = count;
+        document.getElementById('mpCargo').textContent = cargo.toFixed(2);
+        document.getElementById('mpAbono').textContent = abono.toFixed(2);
+        const diffEl = document.getElementById('mpDiff');
+        diffEl.textContent = diff.toFixed(2);
+        diffEl.classList.toggle('ok', diff === 0 && count >= 2);
+        diffEl.classList.toggle('bad', diff !== 0);
+    }
+
+    // Re-index every row's input names so they POST as lines[i][...].
+    function reindex() {
+        rowIndex = 0;
+        tbody.querySelectorAll('.mp-row').forEach(row => {
+            const i = rowIndex++;
+            row.querySelector('.mp-acc').setAttribute('name', `lines[${i}][account_id]`);
+            row.querySelector('.mp-con').setAttribute('name', `lines[${i}][concepto]`);
+            row.querySelector('.mp-cargo').setAttribute('name', `lines[${i}][cargo]`);
+            row.querySelector('.mp-abono').setAttribute('name', `lines[${i}][abono]`);
+        });
+    }
+
+    function initRow(row) {
+        const sel = row.querySelector('.mp-acc');
+        const preset = sel.getAttribute('data-account');
+        const choices = new Choices(sel, { searchEnabled: true, itemSelectText: '', shouldSort: false, searchPlaceholderValue: 'Buscar cuenta…' });
+        if (preset) choices.setChoiceByValue(String(preset));
+
+        // Cargo and abono are mutually exclusive — entering one clears the other.
+        const cargo = row.querySelector('.mp-cargo');
+        const abono = row.querySelector('.mp-abono');
+        cargo.addEventListener('input', () => { if (money(cargo.value) > 0) abono.value = ''; recalc(); });
+        abono.addEventListener('input', () => { if (money(abono.value) > 0) cargo.value = ''; recalc(); });
+        sel.addEventListener('change', recalc);
+
+        row.querySelector('.mp-del').addEventListener('click', () => {
+            if (tbody.querySelectorAll('.mp-row').length <= 1) return;
+            row.remove(); reindex(); recalc();
+        });
+    }
+
+    function addRow() {
+        const tr = document.createElement('tr');
+        tr.className = 'mp-row';
+        tr.innerHTML =
+            `<td class="mp-col-acc"><select class="form-select mp-acc" data-account="">${optsHtml}</select></td>` +
+            `<td class="mp-col-con"><input type="text" class="form-control mp-con" maxlength="255"></td>` +
+            `<td class="mp-col-amt num"><input type="number" step="0.01" min="0" class="form-control mp-cargo"></td>` +
+            `<td class="mp-col-amt num"><input type="number" step="0.01" min="0" class="form-control mp-abono"></td>` +
+            `<td class="mp-col-x"><button type="button" class="btn btn-soft btn-sm mp-del" title="Quitar">✕</button></td>`;
+        tbody.appendChild(tr);
+        initRow(tr); reindex(); recalc();
+    }
+
+    // Initialize the server-rendered rows.
+    tbody.querySelectorAll('.mp-row').forEach(initRow);
+    reindex(); recalc();
+    addBtn.addEventListener('click', addRow);
+})();
+</script>
+@endsection

@@ -115,6 +115,7 @@
                 <th class="as-num">Cargo</th>
                 <th class="as-num">Abono</th>
                 <th>Cuadra</th>
+                <th>Acciones</th>
             </tr>
         </thead>
         <tbody>
@@ -134,6 +135,10 @@
                     {{ $pol->folio ?? $pol->num_iden ?? '—' }}
                     @if($pol->isBorrador())
                     <span class="badge-status s-secondary" style="font-size:9.5px;">Borrador</span>
+                    @elseif($pol->isCancelada())
+                    <span class="badge-status s-danger" style="font-size:9.5px;">Cancelada</span>
+                    @elseif($pol->isReversa())
+                    <span class="badge-status s-info" style="font-size:9.5px;">Reversa</span>
                     @endif
                     @if($pol->isEditable())
                     <a href="{{ route('asientos.edit', $pol) }}" onclick="event.stopPropagation()" class="as-muted" style="font-size:11px; display:block; font-weight:500;">Editar</a>
@@ -159,10 +164,29 @@
                     <span class="badge-status s-danger" style="font-size:10.5px;"><i class="fa-solid fa-triangle-exclamation"></i> Descuadre</span>
                     @endif
                 </td>
+                <td onclick="event.stopPropagation()" style="white-space:nowrap;">
+                    @unless($pol->isBorrador())
+                    <a href="{{ route('asientos.pdf', $pol) }}" target="_blank" class="btn btn-soft btn-sm" title="Descargar PDF">PDF</a>
+                    @endunless
+                    @if($pol->canReverse())
+                    <form method="POST" action="{{ route('asientos.reversa', $pol) }}" style="display:inline;"
+                          onsubmit="return confirm('Se cancelará esta póliza y se generará su reversa. ¿Continuar?');">
+                        @csrf
+                        <button type="submit" class="btn btn-soft btn-sm">Reversar</button>
+                    </form>
+                    @endif
+                    @if($pol->isEditable())
+                    <form method="POST" action="{{ route('asientos.destroy', $pol) }}" style="display:inline;"
+                          onsubmit="return confirm('¿Eliminar este borrador?');">
+                        @csrf @method('DELETE')
+                        <button type="submit" class="btn btn-soft btn-sm">Descartar</button>
+                    </form>
+                    @endif
+                </td>
             </tr>
             @empty
             <tr>
-                <td colspan="9" class="as-muted" style="text-align:center; padding:2rem;">
+                <td colspan="10" class="as-muted" style="text-align:center; padding:2rem;">
                     No hay asientos generados en este periodo.
                 </td>
             </tr>
@@ -174,6 +198,7 @@
                 <td colspan="6">Totales ({{ $totals['count'] }} pólizas)</td>
                 <td class="as-num">${{ number_format($totals['cargo'], 2) }}</td>
                 <td class="as-num">${{ number_format($totals['abono'], 2) }}</td>
+                <td></td>
                 <td></td>
             </tr>
         </tfoot>
@@ -216,7 +241,7 @@
 
                     const detail = document.createElement('tr');
                     detail.className = 'as-detail';
-                    detail.innerHTML = `<td colspan="9"><table>
+                    detail.innerHTML = `<td colspan="10"><table>
                         <thead><tr>
                             <th style="padding:.4rem .75rem;">Cuenta</th><th>Nombre</th><th>Concepto</th>
                             <th class="as-num">Cargo</th><th class="as-num">Abono</th>

@@ -117,14 +117,41 @@ class Poliza extends Model
         return $query->where('origen', 'manual');
     }
 
+    /** Pólizas that count for the books: everything except drafts. */
+    public function scopePosted($query)
+    {
+        return $query->where('estado', '!=', 'borrador');
+    }
+
     public function isManual(): bool
     {
         return $this->origen === 'manual';
     }
 
+    public function isReversa(): bool
+    {
+        return $this->origen === 'reversa';
+    }
+
     public function isBorrador(): bool
     {
         return $this->estado === 'borrador';
+    }
+
+    public function isGuardada(): bool
+    {
+        return $this->estado === 'guardada';
+    }
+
+    public function isCancelada(): bool
+    {
+        return $this->estado === 'cancelada';
+    }
+
+    /** A posted póliza that isn't itself a reversa can be reversed. */
+    public function canReverse(): bool
+    {
+        return $this->isGuardada() && ! $this->isReversa();
     }
 
     /**

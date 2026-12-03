@@ -5,9 +5,12 @@ namespace App\Http\Controllers;
 use App\Models\Period;
 use App\Models\Poliza;
 use App\Services\ManualPolizaService;
+use App\Services\PolizaReversaService;
 use App\Services\WorkContext;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
@@ -23,6 +26,7 @@ class PolizaManualController extends Controller
     public function __construct(
         private readonly WorkContext $context,
         private readonly ManualPolizaService $service,
+        private readonly PolizaReversaService $reversas,
     ) {}
 
     public function create(): View|RedirectResponse
@@ -87,6 +91,66 @@ class PolizaManualController extends Controller
 
         return redirect()->route('asientos.index')
             ->with('toast', ['type' => 'success', 'message' => $this->savedMessage($poliza)]);
+    }
+
+    /** Reverse a posted póliza (auto or manual): cancels it and books its mirror. */
+    public function reverse(Poliza $poliza): RedirectResponse
+    {
+        if (! $this->context->hasPeriod()) {
+            return $this->noContext();
+        }
+        if ($poliza->client_id !== $this->context->client()->id) {
+            abort(404);
+        }
+        if (! $poliza->canReverse()) {
+            return redirect()->route('asientos.index')->with('toast', [
+                'type'    => 'warning',
+                'message' => 'Solo se puede reversar una póliza guardada que no sea ya una reversa.',
+            ]);
+        }
+
+        $reversa = $this->reversas->reverse($poliza, (int) auth()->id());
+
+        return redirect()->route('asientos.index')->with('toast', [
+            'type'    => 'success',
+            'message' => "Póliza reversada. Se generó la reversa {$reversa->tipo_sat} {$reversa->folio}.",
+        ]);
+    }
+
+    /** Delete a manual draft (borradores aren't booked, so they can be removed). */
+    public function destroy(Poliza $poliza): RedirectResponse
+    {
+        if ($redirect = $this->guard($poliza)) {
+            return $redirect;
+        }
+
+        $poliza->lines()->delete();
+        $poliza->delete();
+
+        return redirect()->route('asientos.index')->with('toast', [
+            'type'    => 'success',
+            'message' => 'Borrador eliminado.',
+        ]);
+    }
+
+    /** Stream the póliza as a COI-style PDF. */
+    public function pdf(Poliza $poliza): Response
+    {
+        if (! $this->context->hasPeriod() || $poliza->client_id !== $this->context->client()->id) {
+            abort(404);
+        }
+
+        $poliza->load('lines', 'capturadoPor');
+
+        $pdf = Pdf::loadView('pdf.poliza', [
+            'poliza' => $poliza,
+            'client' => $this->context->client(),
+            'period' => $this->context->period(),
+        ])->setPaper('letter');
+
+        $folio = $poliza->folio ?? $poliza->num_iden ?? $poliza->id;
+
+        return $pdf->stream("poliza_{$poliza->tipo_sat}_{$folio}.pdf");
     }
 
     /** Only a manual borrador belonging to the active client may be edited. */

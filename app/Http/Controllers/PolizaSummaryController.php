@@ -50,8 +50,8 @@ class PolizaSummaryController extends Controller
 
         $polizas = $query->paginate(50)->withQueryString();
 
-        // Totals across the whole filtered set (not just the page).
-        $totalsQuery = $base();
+        // Totals across the whole filtered set (drafts excluded — they aren't booked).
+        $totalsQuery = $base()->posted();
 
         $totals = [
             'count' => (clone $totalsQuery)->count(),

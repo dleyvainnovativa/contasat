@@ -35,6 +35,7 @@ class PolizasXmlGenerator
         // Persisted pólizas for the period, with their lines and the backing
         // invoice (for the CompNal RFC + monto).
         $polizas = Poliza::where('period_id', $period->id)
+            ->posted()   // drafts are excluded from contabilidad electrónica
             ->with(['lines', 'invoice'])
             ->orderBy('fecha')
             ->orderBy('id')

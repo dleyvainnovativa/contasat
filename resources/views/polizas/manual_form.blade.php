@@ -52,6 +52,9 @@
     .mp-row.mp-dragging { opacity: .45; }
     .mp-calc-pad { display: grid; grid-template-columns: repeat(4, 1fr); gap: .35rem; }
     .mp-calc-pad button { padding: .55rem 0; font-size: 15px; }
+    /* Restore Bootstrap input-group flex (the width:100% rule above breaks it). */
+    .mp-grid .input-group { flex-wrap: nowrap; }
+    .mp-grid .input-group .form-control { width: 1%; min-width: 0; }
 </style>
 
 <div class="mp-wrap">
@@ -126,7 +129,7 @@
                 <tbody id="mpLines">
                     @foreach ($initialLines as $i => $l)
                     <tr class="mp-row">
-                        <td class="mp-col-h"><span class="mp-handle" title="Arrastrar para reordenar">≡</span></td>
+                        <td class="mp-col-h"><span class="mp-handle" title="Arrastrar para reordenar"><i class="fa-solid fa-grip-vertical"></i></span></td>
                         <td class="mp-col-acc">
                             <select class="form-select mp-acc" data-account="{{ $l['account_id'] ?? '' }}">{!! $accountOptions !!}</select>
                         </td>
@@ -134,18 +137,18 @@
                         <td class="mp-col-amt num">
                             <div class="input-group input-group-sm">
                                 <input type="number" step="0.01" min="0" class="form-control mp-cargo" value="{{ $l['cargo'] ?? '' }}">
-                                <button type="button" class="btn btn-soft mp-calc" tabindex="-1" title="Calculadora">🧮</button>
+                                <button type="button" class="btn btn-soft mp-calc" tabindex="-1" title="Calculadora"><i class="fa-solid fa-calculator"></i></button>
                             </div>
                         </td>
                         <td class="mp-col-amt num">
                             <div class="input-group input-group-sm">
                                 <input type="number" step="0.01" min="0" class="form-control mp-abono" value="{{ $l['abono'] ?? '' }}">
-                                <button type="button" class="btn btn-soft mp-calc" tabindex="-1" title="Calculadora">🧮</button>
+                                <button type="button" class="btn btn-soft mp-calc" tabindex="-1" title="Calculadora"><i class="fa-solid fa-calculator"></i></button>
                             </div>
                         </td>
                         <td class="mp-col-x">
-                            <button type="button" class="btn btn-soft btn-sm mp-adj" title="Ajustar diferencia en esta partida">⇄</button>
-                            <button type="button" class="btn btn-soft btn-sm mp-del" title="Quitar">✕</button>
+                            <button type="button" class="btn btn-soft btn-sm mp-adj" title="Ajustar diferencia en esta partida"><i class="fa-solid fa-scale-balanced"></i></button>
+                            <button type="button" class="btn btn-soft btn-sm mp-del" title="Quitar"><i class="fa-solid fa-xmark"></i></button>
                         </td>
                     </tr>
                     @endforeach
@@ -317,12 +320,12 @@
         const tr = document.createElement('tr');
         tr.className = 'mp-row';
         tr.innerHTML =
-            `<td class="mp-col-h"><span class="mp-handle" title="Arrastrar para reordenar">≡</span></td>` +
+            `<td class="mp-col-h"><span class="mp-handle" title="Arrastrar para reordenar"><i class="fa-solid fa-grip-vertical"></i></span></td>` +
             `<td class="mp-col-acc"><select class="form-select mp-acc" data-account="">${optsHtml}</select></td>` +
             `<td class="mp-col-con"><input type="text" class="form-control mp-con" maxlength="255"></td>` +
-            `<td class="mp-col-amt num"><div class="input-group input-group-sm"><input type="number" step="0.01" min="0" class="form-control mp-cargo"><button type="button" class="btn btn-soft mp-calc" tabindex="-1" title="Calculadora">🧮</button></div></td>` +
-            `<td class="mp-col-amt num"><div class="input-group input-group-sm"><input type="number" step="0.01" min="0" class="form-control mp-abono"><button type="button" class="btn btn-soft mp-calc" tabindex="-1" title="Calculadora">🧮</button></div></td>` +
-            `<td class="mp-col-x"><button type="button" class="btn btn-soft btn-sm mp-adj" title="Ajustar diferencia en esta partida">⇄</button> <button type="button" class="btn btn-soft btn-sm mp-del" title="Quitar">✕</button></td>`;
+            `<td class="mp-col-amt num"><div class="input-group input-group-sm"><input type="number" step="0.01" min="0" class="form-control mp-cargo"><button type="button" class="btn btn-soft mp-calc" tabindex="-1" title="Calculadora"><i class="fa-solid fa-calculator"></i></button></div></td>` +
+            `<td class="mp-col-amt num"><div class="input-group input-group-sm"><input type="number" step="0.01" min="0" class="form-control mp-abono"><button type="button" class="btn btn-soft mp-calc" tabindex="-1" title="Calculadora"><i class="fa-solid fa-calculator"></i></button></div></td>` +
+            `<td class="mp-col-x"><button type="button" class="btn btn-soft btn-sm mp-adj" title="Ajustar diferencia en esta partida"><i class="fa-solid fa-scale-balanced"></i></button> <button type="button" class="btn btn-soft btn-sm mp-del" title="Quitar"><i class="fa-solid fa-xmark"></i></button></td>`;
         tbody.appendChild(tr);
         initRow(tr); reindex(); recalc();
     }
@@ -358,23 +361,51 @@
             return (typeof v === 'number' && isFinite(v)) ? v : null;
         } catch (e) { return null; }
     }
+    function calcEquals() {
+        const v = calcValue();
+        calcExpr = (v === null) ? '' : String(Math.round(v * 100) / 100);
+        renderCalc();
+    }
+    function insertCalc() {
+        const v = calcValue();
+        if (v !== null && calcTarget) {
+            calcTarget.value = (Math.round(v * 100) / 100).toFixed(2);
+            calcTarget.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+        if (calcModal) calcModal.hide();
+    }
     if (calcModalEl) {
         calcModalEl.querySelectorAll('.mp-calc-pad [data-k]').forEach(b => {
             b.addEventListener('click', () => {
                 const k = b.getAttribute('data-k');
-                if (k === 'C') calcExpr = '';
-                else if (k === '=') { const v = calcValue(); calcExpr = (v === null) ? '' : String(Math.round(v * 100) / 100); }
-                else calcExpr += k;
-                renderCalc();
+                if (k === 'C') { calcExpr = ''; renderCalc(); }
+                else if (k === '=') calcEquals();
+                else { calcExpr += k; renderCalc(); }
             });
         });
-        document.getElementById('mpCalcInsert').addEventListener('click', () => {
-            const v = calcValue();
-            if (v !== null && calcTarget) {
-                calcTarget.value = (Math.round(v * 100) / 100).toFixed(2);
-                calcTarget.dispatchEvent(new Event('input', { bubbles: true }));
+        document.getElementById('mpCalcInsert').addEventListener('click', insertCalc);
+
+        // Focus the modal on open so keystrokes reach the handler, not a button.
+        calcModalEl.addEventListener('shown.bs.modal', () => calcDisplay.focus());
+
+        // Keyboard: digits and + - * / . type; Enter inserts & closes; = computes;
+        // Backspace deletes; C clears; Esc closes.
+        document.addEventListener('keydown', (e) => {
+            if (!calcModalEl.classList.contains('show')) return;
+            const k = e.key;
+            if (/^[0-9]$/.test(k) || k === '+' || k === '-' || k === '*' || k === '/' || k === '.') {
+                calcExpr += k; renderCalc(); e.preventDefault();
+            } else if (k === 'Enter') {
+                e.preventDefault(); insertCalc();
+            } else if (k === '=') {
+                e.preventDefault(); calcEquals();
+            } else if (k === 'Backspace') {
+                calcExpr = calcExpr.slice(0, -1); renderCalc(); e.preventDefault();
+            } else if (k === 'Escape') {
+                if (calcModal) calcModal.hide();
+            } else if (k === 'c' || k === 'C') {
+                calcExpr = ''; renderCalc(); e.preventDefault();
             }
-            if (calcModal) calcModal.hide();
         });
     }
 

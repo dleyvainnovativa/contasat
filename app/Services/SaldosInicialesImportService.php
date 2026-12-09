@@ -42,6 +42,8 @@ use RuntimeException;
  */
 class SaldosInicialesImportService
 {
+    public function __construct(private readonly AperturaPolizaService $apertura) {}
+
     /**
      * Parse the file into preview rows for the confirm screen.
      *
@@ -282,6 +284,22 @@ class SaldosInicialesImportService
                 $summary['imported']++;
             }
         });
+
+        // Regenerate the póliza de apertura for each period the file touched.
+        $summary['aperturas'] = [];
+        $periods = [];
+        foreach ($rows as $row) {
+            $y = $this->parseYear($row['year'] ?? null);
+            $m = $this->parseMonth($row['month'] ?? null);
+            if ($y && $m) {
+                $periods["$y-$m"] = [$y, $m];
+            }
+        }
+        foreach ($periods as [$y, $m]) {
+            if ($this->apertura->generate($client, $y, $m)) {
+                $summary['aperturas'][] = sprintf('%02d/%04d', $m, $y);
+            }
+        }
 
         return $summary;
     }

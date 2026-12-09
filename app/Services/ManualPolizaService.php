@@ -4,7 +4,6 @@ namespace App\Services;
 
 use App\Models\Account;
 use App\Models\Client;
-use App\Models\Period;
 use App\Models\Poliza;
 use App\Models\PolizaLine;
 use Illuminate\Support\Collection;
@@ -12,18 +11,28 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Manual póliza capture (COI-style). Builds and persists a hand-entered póliza
- * and its partidas, in two states:
+ * and its partidas.
  *
- *   borrador  — may be incomplete/unbalanced; no folio assigned yet.
+ *   borrador  — may be incomplete/unbalanced; no consecutivos assigned yet.
  *   guardada  — validated (>= 2 lines, cuadre = 0, each line account + one side);
- *               a folio is assigned from the shared per-month counter.
+ *               the two consecutives are assigned and frozen.
  *
- * Correcting a guardada póliza is a reversa (Round C), never an in-place edit;
- * only borradores are editable.
+ * Numbering & dates:
+ *   - The date is free: the póliza routes to the period of its fecha (created if
+ *     needed), set once at creation and not moved by a later date edit.
+ *   - consecutivo_mensual / consecutivo_global are assigned on guardar and are
+ *     immutable; numero_poliza (tipo + fecha) is derived, so it follows the date.
+ *   - fecha_original is stamped at creation so an edited date can be flagged.
+ *
+ * Manual pólizas are editable (draft or guardada); tipo_sat and the identifiers
+ * are locked. Auto-generated pólizas are not edited here (they use a reversa).
  */
 class ManualPolizaService
 {
-    public function __construct(private readonly PolizaFolioService $folios) {}
+    public function __construct(
+        private readonly PolizaConsecutivoService $consecutivos,
+        private readonly PeriodResolver $periods,
+    ) {}
 
     /**
      * The accounts a manual partida may post to: afectables that are active for
@@ -40,20 +49,23 @@ class ManualPolizaService
             ->get();
     }
 
-    public function store(Client $client, Period $period, int $userId, array $data, string $estado): Poliza
+    public function store(Client $client, int $userId, array $data, string $estado): Poliza
     {
-        return DB::transaction(function () use ($client, $period, $userId, $data, $estado) {
+        return DB::transaction(function () use ($client, $userId, $data, $estado) {
+            $period = $this->periods->forDate($client, $data['fecha']);
+
             $poliza = Poliza::create([
-                'client_id'     => $client->id,
-                'period_id'     => $period->id,
-                'invoice_id'    => null,
-                'tipo'          => 'manual',
-                'tipo_sat'      => $data['tipo_sat'],
-                'origen'        => 'manual',
-                'estado'        => 'borrador',   // folio-less until finalize()
-                'capturado_por' => $userId,
-                'fecha'         => $data['fecha'],
-                'concepto'      => $data['concepto'],
+                'client_id'      => $client->id,
+                'period_id'      => $period->id,
+                'invoice_id'     => null,
+                'tipo'           => 'manual',
+                'tipo_sat'       => $data['tipo_sat'],
+                'origen'         => 'manual',
+                'estado'         => 'borrador',   // numberless until finalize()
+                'capturado_por'  => $userId,
+                'fecha'          => $data['fecha'],
+                'fecha_original' => $data['fecha'],
+                'concepto'       => $data['concepto'],
             ]);
 
             $this->syncLines($poliza, $data['lines']);
@@ -63,14 +75,28 @@ class ManualPolizaService
         });
     }
 
+    /**
+     * Edit a manual póliza. tipo_sat, the period and the consecutives are frozen;
+     * the date may move (flagged via fecha_original) and the partidas/concepto are
+     * rewritten. A borrador being saved as guardada gets its consecutives here.
+     */
     public function update(Poliza $poliza, array $data, string $estado): Poliza
     {
         return DB::transaction(function () use ($poliza, $data, $estado) {
+            $wasBorrador = $poliza->isBorrador();
+
             $poliza->update([
-                'tipo_sat' => $data['tipo_sat'],
                 'fecha'    => $data['fecha'],
                 'concepto' => $data['concepto'],
             ]);
+
+            // While still a borrador (unnumbered), keep fecha_original in step with
+            // the date, so the "fecha modificada" flag only appears once the póliza
+            // is numbered (guardada) and its date is changed afterward.
+            if ($wasBorrador) {
+                $poliza->fecha_original = $data['fecha'];
+                $poliza->save();
+            }
 
             $poliza->lines()->delete();
             $this->syncLines($poliza, $data['lines']);
@@ -99,7 +125,6 @@ class ManualPolizaService
             $c = round((float) ($l['cargo'] ?? 0), 2);
             $a = round((float) ($l['abono'] ?? 0), 2);
 
-            // Skip empty rows (no account, or no amount on either side).
             if (! $account || ($c <= 0 && $a <= 0)) {
                 continue;
             }
@@ -132,8 +157,9 @@ class ManualPolizaService
             $poliza->estado = 'guardada';
             $poliza->save();
 
-            $this->folios->assignFolio($poliza);     // tipo_sat already set on create
-            $poliza->num_iden = (string) $poliza->folio;
+            // Idempotent: no-op if this póliza was already numbered.
+            $this->consecutivos->assign($poliza);
+            $poliza->num_iden = $poliza->num_iden_sat;
             $poliza->save();
 
             return;

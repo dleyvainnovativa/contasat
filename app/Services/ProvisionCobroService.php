@@ -46,7 +46,7 @@ class ProvisionCobroService
 
     public function __construct(
         private readonly CounterpartyAccountService $counterparty,
-        private readonly PolizaFolioService $folios,
+        private readonly PolizaConsecutivoService $consecutivos,
     ) {}
 
     /**
@@ -384,7 +384,7 @@ class ProvisionCobroService
         ]);
 
         // Stamp the SAT type (Dr/Ig/Eg), origen, and the shared per-month folio.
-        $this->folios->stamp($poliza);
+        $this->consecutivos->stamp($poliza);
     }
 
     /** @return array<string,mixed>|null */

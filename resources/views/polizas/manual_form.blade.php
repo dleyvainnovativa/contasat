@@ -5,12 +5,10 @@
 @php
     $isEdit     = (bool) $poliza;
     $action     = $isEdit ? route('asientos.update', $poliza) : route('asientos.store');
-    $monthStart = sprintf('%04d-%02d-01', $period->year, $period->month);
-    $monthEnd   = date('Y-m-t', strtotime($monthStart));
     $today      = date('Y-m-d');
-    $defaultFecha = old('fecha')
-        ?? optional($poliza?->fecha)->format('Y-m-d')
-        ?? (($today >= $monthStart && $today <= $monthEnd) ? $today : $monthStart);
+    // The date is free; it defaults to today and routes to its own period.
+    $defaultFecha  = old('fecha') ?? optional($poliza?->fecha)->format('Y-m-d') ?? $today;
+    $tipoSatActual = old('tipo_sat', $poliza?->tipo_sat);
 
     // Shared <option> list for every account select.
     $accountOptions = '<option value="">Selecciona cuenta…</option>';
@@ -48,12 +46,12 @@
     .mp-diff.bad { color: var(--danger, #e5484d); }
     .mp-actions { display: flex; justify-content: space-between; align-items: center; margin-top: 1rem; }
     .mp-errors { border: 1px solid var(--danger, #e5484d); border-radius: var(--radius-lg); padding: .6rem .9rem; margin-bottom: 1rem; color: var(--danger, #e5484d); font-size: 13px; }
-    .mp-col-acc { width: 42%; } .mp-col-con { width: 30%; } .mp-col-amt { width: 12%; } .mp-col-x { width: 36px; }
+    .mp-col-acc { width: 40%; } .mp-col-con { width: 28%; } .mp-col-amt { width: 12%; } .mp-col-x { width: 84px; white-space: nowrap; }
 </style>
 
 <div class="mp-wrap">
     <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:1rem;">
-        <h1 style="font-size:19px; margin:0;">{{ $isEdit ? 'Editar póliza' : 'Nueva póliza' }} <span class="as-muted" style="font-size:13px;">· {{ $period->label ?? ($period->month.'/'.$period->year) }}</span></h1>
+        <h1 style="font-size:19px; margin:0;">{{ $isEdit ? 'Editar póliza' : 'Nueva póliza' }}@if($isEdit && $poliza->numero_poliza) <span class="as-muted" style="font-size:13px;">· {{ $poliza->numero_poliza }}</span>@endif</h1>
         <a href="{{ route('asientos.index') }}" class="btn btn-soft btn-sm">Volver</a>
     </div>
 
@@ -70,19 +68,37 @@
         @if ($isEdit) @method('PUT') @endif
 
         <div class="mp-card">
+            @if ($isEdit)
+            <div class="as-muted" style="font-size:12px; margin-bottom:.85rem; display:flex; gap:1.5rem; align-items:center; flex-wrap:wrap;">
+                <span>Cons. mensual: <strong>{{ $poliza->consecutivo_mensual ?? '—' }}</strong></span>
+                <span>Cons. global: <strong>{{ $poliza->consecutivo_global ?? '—' }}</strong></span>
+                @if ($poliza->fechaModificada())
+                <span class="badge-status s-warning" style="font-size:10px;">Fecha modificada</span>
+                @endif
+            </div>
+            @endif
             <div class="mp-head">
                 <div>
                     <label class="form-label">Tipo SAT</label>
-                    <select name="tipo_sat" class="form-select" required>
-                        @foreach ($tiposSat as $code => $label)
-                            <option value="{{ $code }}" @selected(old('tipo_sat', $poliza?->tipo_sat) === $code)>{{ $code }} · {{ $label }}</option>
-                        @endforeach
-                    </select>
+                    @if ($isEdit)
+                        {{-- Locked on edit: tipo never changes once numbered. --}}
+                        <select class="form-select" disabled>
+                            @foreach ($tiposSat as $code => $label)
+                                <option @selected($tipoSatActual === $code)>{{ $code }} · {{ $label }}</option>
+                            @endforeach
+                        </select>
+                        <input type="hidden" name="tipo_sat" value="{{ $tipoSatActual }}">
+                    @else
+                        <select name="tipo_sat" class="form-select" required>
+                            @foreach ($tiposSat as $code => $label)
+                                <option value="{{ $code }}" @selected($tipoSatActual === $code)>{{ $code }} · {{ $label }}</option>
+                            @endforeach
+                        </select>
+                    @endif
                 </div>
                 <div>
                     <label class="form-label">Fecha</label>
-                    <input type="date" name="fecha" class="form-control" value="{{ $defaultFecha }}"
-                           min="{{ $monthStart }}" max="{{ $monthEnd }}" required>
+                    <input type="date" name="fecha" class="form-control" value="{{ $defaultFecha }}" required>
                 </div>
                 <div>
                     <label class="form-label">Concepto</label>
@@ -110,7 +126,10 @@
                         <td class="mp-col-con"><input type="text" class="form-control mp-con" maxlength="255" value="{{ $l['concepto'] ?? '' }}"></td>
                         <td class="mp-col-amt num"><input type="number" step="0.01" min="0" class="form-control mp-cargo" value="{{ $l['cargo'] ?? '' }}"></td>
                         <td class="mp-col-amt num"><input type="number" step="0.01" min="0" class="form-control mp-abono" value="{{ $l['abono'] ?? '' }}"></td>
-                        <td class="mp-col-x"><button type="button" class="btn btn-soft btn-sm mp-del" title="Quitar">✕</button></td>
+                        <td class="mp-col-x">
+                            <button type="button" class="btn btn-soft btn-sm mp-adj" title="Ajustar diferencia en esta partida">⇄</button>
+                            <button type="button" class="btn btn-soft btn-sm mp-del" title="Quitar">✕</button>
+                        </td>
                     </tr>
                     @endforeach
                 </tbody>
@@ -129,7 +148,7 @@
         </div>
 
         <div class="mp-actions">
-            <span class="as-muted" style="font-size:12px;">Un borrador puede quedar incompleto. Guardar asigna el folio y exige que la póliza cuadre.</span>
+            <span class="as-muted" style="font-size:12px;">Un borrador puede quedar incompleto. Guardar asigna los consecutivos y exige que la póliza cuadre.</span>
             <div style="display:flex; gap:.6rem;">
                 <button type="submit" name="action" value="borrador" class="btn btn-soft">Guardar borrador</button>
                 <button type="submit" name="action" value="guardar" class="btn btn-brand" id="mpSave">Guardar</button>
@@ -137,8 +156,10 @@
         </div>
     </form>
 </div>
+@endsection
 
-<script>
+@push('scripts')
+<script type="module">
 (function () {
     const tbody   = document.getElementById('mpLines');
     const addBtn  = document.getElementById('mpAddRow');
@@ -191,6 +212,21 @@
         abono.addEventListener('input', () => { if (money(abono.value) > 0) cargo.value = ''; recalc(); });
         sel.addEventListener('change', recalc);
 
+        // Ajustar: make THIS partida the balancing one, so the póliza cuadres.
+        row.querySelector('.mp-adj').addEventListener('click', () => {
+            let otherCargo = 0, otherAbono = 0;
+            tbody.querySelectorAll('.mp-row').forEach(r => {
+                if (r === row) return;
+                otherCargo += money(r.querySelector('.mp-cargo').value);
+                otherAbono += money(r.querySelector('.mp-abono').value);
+            });
+            const diff = Math.round((otherCargo - otherAbono) * 100) / 100;
+            if (diff > 0) { abono.value = diff.toFixed(2); cargo.value = ''; }
+            else if (diff < 0) { cargo.value = Math.abs(diff).toFixed(2); abono.value = ''; }
+            else { cargo.value = ''; abono.value = ''; }
+            recalc();
+        });
+
         row.querySelector('.mp-del').addEventListener('click', () => {
             if (tbody.querySelectorAll('.mp-row').length <= 1) return;
             row.remove(); reindex(); recalc();
@@ -205,7 +241,7 @@
             `<td class="mp-col-con"><input type="text" class="form-control mp-con" maxlength="255"></td>` +
             `<td class="mp-col-amt num"><input type="number" step="0.01" min="0" class="form-control mp-cargo"></td>` +
             `<td class="mp-col-amt num"><input type="number" step="0.01" min="0" class="form-control mp-abono"></td>` +
-            `<td class="mp-col-x"><button type="button" class="btn btn-soft btn-sm mp-del" title="Quitar">✕</button></td>`;
+            `<td class="mp-col-x"><button type="button" class="btn btn-soft btn-sm mp-adj" title="Ajustar diferencia en esta partida">⇄</button> <button type="button" class="btn btn-soft btn-sm mp-del" title="Quitar">✕</button></td>`;
         tbody.appendChild(tr);
         initRow(tr); reindex(); recalc();
     }
@@ -216,4 +252,4 @@
     addBtn.addEventListener('click', addRow);
 })();
 </script>
-@endsection
+@endpush

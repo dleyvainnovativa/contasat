@@ -107,6 +107,8 @@
         <thead>
             <tr>
                 <th>Núm.</th>
+                <th class="as-num">Cons. mes</th>
+                <th class="as-num">Cons. gral</th>
                 <th>Tipo SAT</th>
                 <th>Origen</th>
                 <th>Factura</th>
@@ -132,7 +134,7 @@
             @endphp
             <tr data-poliza="{{ $pol->id }}">
                 <td class="data" style="font-weight:600;">
-                    {{ $pol->folio ?? $pol->num_iden ?? '—' }}
+                    {{ $pol->numero_poliza ?? $pol->num_iden ?? '—' }}
                     @if($pol->isBorrador())
                     <span class="badge-status s-secondary" style="font-size:9.5px;">Borrador</span>
                     @elseif($pol->isCancelada())
@@ -140,10 +142,12 @@
                     @elseif($pol->isReversa())
                     <span class="badge-status s-info" style="font-size:9.5px;">Reversa</span>
                     @endif
-                    @if($pol->isEditable())
-                    <a href="{{ route('asientos.edit', $pol) }}" onclick="event.stopPropagation()" class="as-muted" style="font-size:11px; display:block; font-weight:500;">Editar</a>
+                    @if($pol->fechaModificada())
+                    <span class="badge-status s-warning" style="font-size:9.5px;" title="La fecha se modificó después de numerar la póliza">Fecha modificada</span>
                     @endif
                 </td>
+                <td class="as-num data">{{ $pol->consecutivo_mensual ?? '—' }}</td>
+                <td class="as-num data">{{ $pol->consecutivo_global ?? '—' }}</td>
                 <td>
                     @if($pol->tipo_sat)
                     <span class="badge-status {{ $satClass }}" style="font-size:10.5px;">{{ $pol->tipo_sat }} · {{ $pol->tipoSatLabel() }}</span>
@@ -165,6 +169,9 @@
                     @endif
                 </td>
                 <td onclick="event.stopPropagation()" style="white-space:nowrap;">
+                    @if($pol->isEditable())
+                    <a href="{{ route('asientos.edit', $pol) }}" class="btn btn-soft btn-sm" title="Editar póliza">Editar</a>
+                    @endif
                     @unless($pol->isBorrador())
                     <a href="{{ route('asientos.pdf', $pol) }}" target="_blank" class="btn btn-soft btn-sm" title="Descargar PDF">PDF</a>
                     @endunless
@@ -175,7 +182,7 @@
                         <button type="submit" class="btn btn-soft btn-sm">Reversar</button>
                     </form>
                     @endif
-                    @if($pol->isEditable())
+                    @if($pol->isBorrador())
                     <form method="POST" action="{{ route('asientos.destroy', $pol) }}" style="display:inline;"
                           onsubmit="return confirm('¿Eliminar este borrador?');">
                         @csrf @method('DELETE')
@@ -186,7 +193,7 @@
             </tr>
             @empty
             <tr>
-                <td colspan="10" class="as-muted" style="text-align:center; padding:2rem;">
+                <td colspan="12" class="as-muted" style="text-align:center; padding:2rem;">
                     No hay asientos generados en este periodo.
                 </td>
             </tr>
@@ -195,7 +202,7 @@
         @if($polizas->isNotEmpty())
         <tfoot>
             <tr class="as-foot">
-                <td colspan="6">Totales ({{ $totals['count'] }} pólizas)</td>
+                <td colspan="8">Totales ({{ $totals['count'] }} pólizas)</td>
                 <td class="as-num">${{ number_format($totals['cargo'], 2) }}</td>
                 <td class="as-num">${{ number_format($totals['abono'], 2) }}</td>
                 <td></td>
@@ -241,7 +248,7 @@
 
                     const detail = document.createElement('tr');
                     detail.className = 'as-detail';
-                    detail.innerHTML = `<td colspan="10"><table>
+                    detail.innerHTML = `<td colspan="12"><table>
                         <thead><tr>
                             <th style="padding:.4rem .75rem;">Cuenta</th><th>Nombre</th><th>Concepto</th>
                             <th class="as-num">Cargo</th><th class="as-num">Abono</th>

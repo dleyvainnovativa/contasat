@@ -19,12 +19,15 @@ class Poliza extends Model
         'tipo',
         'tipo_sat',
         'folio',
+        'consecutivo_mensual',
+        'consecutivo_global',
         'estado',
         'origen',
         'capturado_por',
         'reversa_de_id',
         'num_iden',
         'fecha',
+        'fecha_original',
         'concepto',
         'origen_pago',
         'bank_movement_id',
@@ -37,11 +40,14 @@ class Poliza extends Model
     protected function casts(): array
     {
         return [
-            'fecha'       => 'date',
-            'folio'       => 'integer',
-            'total_cargo' => 'decimal:2',
-            'total_abono' => 'decimal:2',
-            'cuadra'      => 'boolean',
+            'fecha'               => 'date',
+            'fecha_original'      => 'date',
+            'folio'               => 'integer',
+            'consecutivo_mensual' => 'integer',
+            'consecutivo_global'  => 'integer',
+            'total_cargo'         => 'decimal:2',
+            'total_abono'         => 'decimal:2',
+            'cuadra'              => 'boolean',
         ];
     }
 
@@ -61,7 +67,7 @@ class Poliza extends Model
     public static function tipoSatFor(string $tipo): ?string
     {
         return match ($tipo) {
-            'provision', 'provision_gasto' => 'Dr',
+            'provision', 'provision_gasto', 'apertura' => 'Dr',
             'cobro'                        => 'Ig',
             'pago_gasto', 'egreso', 'pago' => 'Eg',
             default                        => null,
@@ -74,6 +80,7 @@ class Poliza extends Model
         return match ($tipo) {
             'provision', 'provision_gasto' => 'factura',
             'cobro', 'pago_gasto', 'egreso', 'pago' => 'conciliacion',
+            'apertura' => 'apertura',
             default => null,
         };
     }
@@ -110,6 +117,42 @@ class Poliza extends Model
     public function tipoSatLabel(): ?string
     {
         return $this->tipo_sat ? (self::TIPOS_SAT[$this->tipo_sat] ?? $this->tipo_sat) : null;
+    }
+
+    /**
+     * The human-readable póliza number: tipo SAT + fecha (yyyymmdd), e.g.
+     * "Ig20261202". Derived from the current date, so it follows a date edit.
+     */
+    public function getNumeroPolizaAttribute(): ?string
+    {
+        if (! $this->tipo_sat || ! $this->fecha) {
+            return null;
+        }
+
+        return $this->tipo_sat . $this->fecha->format('Ymd');
+    }
+
+    /**
+     * The unique identifier for contabilidad electrónica (NumUnIdenPol):
+     * numero_poliza + the monthly consecutive, e.g. "Ig20261202-7". Unique per
+     * client because the monthly consecutive is. Falls back to num_iden for rows
+     * that predate the consecutive scheme.
+     */
+    public function getNumIdenSatAttribute(): ?string
+    {
+        if ($this->numero_poliza && $this->consecutivo_mensual) {
+            return $this->numero_poliza . '-' . $this->consecutivo_mensual;
+        }
+
+        return $this->num_iden;
+    }
+
+    /** True when the date was changed after the póliza was first numbered. */
+    public function fechaModificada(): bool
+    {
+        return $this->fecha_original
+            && $this->fecha
+            && $this->fecha->format('Y-m-d') !== $this->fecha_original->format('Y-m-d');
     }
 
     public function scopeManual($query)
@@ -155,13 +198,14 @@ class Poliza extends Model
     }
 
     /**
-     * A póliza can be edited in place only while it is a manual draft. Once it is
-     * guardada (folio assigned), corrections go through a reversing póliza — the
-     * same principle the client's notes describe ("como git revert").
+     * Manual pólizas are editable (draft or guardada) — except their tipo and
+     * identifiers, which the form locks. Auto-generated pólizas (facturas,
+     * conciliación, apertura) regenerate from their source and are corrected with
+     * a reversa, not edited. A cancelled póliza is closed.
      */
     public function isEditable(): bool
     {
-        return $this->isManual() && $this->isBorrador();
+        return $this->isManual() && ! $this->isCancelada();
     }
 
     public function tipoLabel(): string
@@ -173,6 +217,9 @@ class Poliza extends Model
             'pago'            => 'Pago',
             'provision_gasto' => 'Provisión de gasto',
             'pago_gasto'      => 'Pago de gasto',
+            'manual'          => 'Manual',
+            'reversa'         => 'Reversa',
+            'apertura'        => 'Apertura',
             default           => $this->tipo,
         };
     }

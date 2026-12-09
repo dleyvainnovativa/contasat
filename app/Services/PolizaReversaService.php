@@ -17,14 +17,14 @@ use Illuminate\Support\Facades\DB;
  */
 class PolizaReversaService
 {
-    public function __construct(private readonly PolizaFolioService $folios) {}
+    public function __construct(private readonly PolizaConsecutivoService $consecutivos) {}
 
     public function reverse(Poliza $original, int $userId): Poliza
     {
         return DB::transaction(function () use ($original, $userId) {
             $original->loadMissing('lines');
 
-            $label = trim(($original->tipo_sat ?? '') . ' ' . ($original->folio ?? $original->num_iden));
+            $label = $original->numero_poliza ?? $original->num_iden ?? ('#' . $original->id);
 
             $reversa = Poliza::create([
                 'client_id'     => $original->client_id,
@@ -69,9 +69,9 @@ class PolizaReversaService
                 'cuadra'      => abs($cargo - $abono) < 0.01,
             ]);
 
-            // New folio for the reversa; the original's is left burned.
-            $this->folios->assignFolio($reversa);
-            $reversa->num_iden = (string) $reversa->folio;
+            // New consecutivos for the reversa; the original's stay burned.
+            $this->consecutivos->assign($reversa);
+            $reversa->num_iden = $reversa->num_iden_sat;
             $reversa->save();
 
             // The original is cancelled, not deleted.

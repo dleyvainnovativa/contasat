@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Period;
 use App\Models\Poliza;
 use App\Services\ManualPolizaService;
 use App\Services\PolizaReversaService;
@@ -18,8 +17,9 @@ use Illuminate\View\View;
 /**
  * Manual póliza capture (pólizas de diario). A COI-style form: header
  * (tipo SAT / fecha / concepto) plus partidas (cuenta / concepto / cargo / abono),
- * saved as a borrador or guardada. Only manual borradores are editable — a saved
- * póliza is corrected with a reversa (Round C).
+ * saved as a borrador or guardada. The date is free (routes to its own period).
+ * Manual pólizas are editable (draft or guardada) except their tipo and numbers;
+ * auto-generated pólizas are corrected with a reversa.
  */
 class PolizaManualController extends Controller
 {
@@ -50,12 +50,11 @@ class PolizaManualController extends Controller
         }
 
         $client = $this->context->client();
-        $period = $this->context->period();
         $estado = $request->input('action') === 'guardar' ? 'guardada' : 'borrador';
 
-        $data = $this->validatePayload($request, $client->id, $period, $estado);
+        $data = $this->validatePayload($request, $client->id, $estado);
 
-        $poliza = $this->service->store($client, $period, (int) auth()->id(), $data, $estado);
+        $poliza = $this->service->store($client, (int) auth()->id(), $data, $estado);
 
         return redirect()->route('asientos.index')
             ->with('toast', ['type' => 'success', 'message' => $this->savedMessage($poliza)]);
@@ -82,10 +81,9 @@ class PolizaManualController extends Controller
         }
 
         $client = $this->context->client();
-        $period = $this->context->period();
         $estado = $request->input('action') === 'guardar' ? 'guardada' : 'borrador';
 
-        $data = $this->validatePayload($request, $client->id, $period, $estado);
+        $data = $this->validatePayload($request, $client->id, $estado);
 
         $poliza = $this->service->update($poliza, $data, $estado);
 
@@ -113,7 +111,7 @@ class PolizaManualController extends Controller
 
         return redirect()->route('asientos.index')->with('toast', [
             'type'    => 'success',
-            'message' => "Póliza reversada. Se generó la reversa {$reversa->tipo_sat} {$reversa->folio}.",
+            'message' => "Póliza reversada. Se generó la reversa {$reversa->numero_poliza}.",
         ]);
     }
 
@@ -122,6 +120,13 @@ class PolizaManualController extends Controller
     {
         if ($redirect = $this->guard($poliza)) {
             return $redirect;
+        }
+
+        if (! $poliza->isBorrador()) {
+            return redirect()->route('asientos.index')->with('toast', [
+                'type'    => 'warning',
+                'message' => 'Solo se puede descartar un borrador. Una póliza guardada se corrige o se reversa.',
+            ]);
         }
 
         $poliza->lines()->delete();
@@ -148,9 +153,9 @@ class PolizaManualController extends Controller
             'period' => $this->context->period(),
         ])->setPaper('letter');
 
-        $folio = $poliza->folio ?? $poliza->num_iden ?? $poliza->id;
+        $nombre = $poliza->numero_poliza ?? $poliza->num_iden ?? $poliza->id;
 
-        return $pdf->stream("poliza_{$poliza->tipo_sat}_{$folio}.pdf");
+        return $pdf->stream("poliza_{$nombre}.pdf");
     }
 
     /** Only a manual borrador belonging to the active client may be edited. */
@@ -167,7 +172,7 @@ class PolizaManualController extends Controller
         if (! $poliza->isEditable()) {
             return redirect()->route('asientos.index')->with('toast', [
                 'type'    => 'warning',
-                'message' => 'Solo las pólizas manuales en borrador pueden editarse. Para corregir una guardada, usa una reversa.',
+                'message' => 'Solo las pólizas manuales pueden editarse. Las automáticas y canceladas se corrigen con una reversa.',
             ]);
         }
 
@@ -180,17 +185,14 @@ class PolizaManualController extends Controller
      *
      * @return array{tipo_sat:string, fecha:string, concepto:string, lines:array}
      */
-    private function validatePayload(Request $request, int $clientId, Period $period, string $estado): array
+    private function validatePayload(Request $request, int $clientId, string $estado): array
     {
         $allowedAccountIds = $this->service->postableAccounts($clientId)->pluck('id')->all();
 
-        // Fecha must fall inside the active period's month.
-        $monthStart = sprintf('%04d-%02d-01', $period->year, $period->month);
-        $monthEnd   = date('Y-m-t', strtotime($monthStart));
-
+        // The date is free — it routes the póliza to the period of its own month.
         $validated = $request->validate([
             'tipo_sat'           => ['required', Rule::in(array_keys(Poliza::TIPOS_SAT))],
-            'fecha'              => ['required', 'date', "after_or_equal:{$monthStart}", "before_or_equal:{$monthEnd}"],
+            'fecha'              => ['required', 'date'],
             'concepto'           => ['required', 'string', 'max:255'],
             'lines'              => ['array'],
             'lines.*.account_id' => ['nullable', Rule::in($allowedAccountIds)],
@@ -198,8 +200,6 @@ class PolizaManualController extends Controller
             'lines.*.cargo'      => ['nullable', 'numeric', 'min:0'],
             'lines.*.abono'      => ['nullable', 'numeric', 'min:0'],
         ], [
-            'fecha.after_or_equal'  => 'La fecha debe caer dentro del periodo activo.',
-            'fecha.before_or_equal' => 'La fecha debe caer dentro del periodo activo.',
             'lines.*.account_id.in' => 'Una de las cuentas seleccionadas no es válida para este cliente.',
         ]);
 
@@ -273,7 +273,7 @@ class PolizaManualController extends Controller
     {
         return $poliza->isBorrador()
             ? 'Borrador guardado.'
-            : "Póliza {$poliza->tipo_sat} {$poliza->folio} guardada.";
+            : "Póliza {$poliza->numero_poliza} guardada.";
     }
 
     private function noContext(): RedirectResponse

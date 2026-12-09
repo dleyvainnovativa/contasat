@@ -57,7 +57,7 @@ class PolizasXmlGenerator
 
         foreach ($polizas as $poliza) {
             $w->startElementNs('PLZ', 'Poliza', null);
-            $w->writeAttribute('NumUnIdenPol', $poliza->num_iden ?: ($poliza->tipoLabel() . $poliza->id));
+            $w->writeAttribute('NumUnIdenPol', $poliza->num_iden_sat ?: ($poliza->tipoLabel() . $poliza->id));
             $w->writeAttribute('Fecha', $poliza->fecha->format('Y-m-d'));
             $w->writeAttribute('Concepto', $this->clean($poliza->concepto));
 

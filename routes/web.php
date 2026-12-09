@@ -152,7 +152,7 @@ Route::middleware('firebase')->group(function () {
     Route::get('/asientos/{poliza}/editar', [\App\Http\Controllers\PolizaManualController::class, 'edit'])->name('asientos.edit');
     Route::get('/asientos/{poliza}/pdf', [\App\Http\Controllers\PolizaManualController::class, 'pdf'])->name('asientos.pdf');
     Route::put('/asientos/{poliza}', [\App\Http\Controllers\PolizaManualController::class, 'update'])->name('asientos.update');
-    Route::post('/asientos/{poliza}/reversa', [\App\Http\Controllers\PolizaManualController::class, 'reverse'])->name('asientos.reversa');
+    Route::post('/asientos/{poliza}/cancelar', [\App\Http\Controllers\PolizaManualController::class, 'cancel'])->name('asientos.cancelar');
     Route::delete('/asientos/{poliza}', [\App\Http\Controllers\PolizaManualController::class, 'destroy'])->name('asientos.destroy');
     Route::get('/asientos/{poliza}', [\App\Http\Controllers\PolizaSummaryController::class, 'show'])->name('asientos.show');
 

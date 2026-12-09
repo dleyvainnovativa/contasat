@@ -85,6 +85,11 @@ class ManualPolizaService
         return DB::transaction(function () use ($poliza, $data, $estado) {
             $wasBorrador = $poliza->isBorrador();
 
+            // A numbered póliza can't be sent back to borrador by an edit.
+            if (! $wasBorrador) {
+                $estado = 'guardada';
+            }
+
             $poliza->update([
                 'fecha'    => $data['fecha'],
                 'concepto' => $data['concepto'],
@@ -119,6 +124,7 @@ class ManualPolizaService
 
         $cargo = 0.0;
         $abono = 0.0;
+        $orden = 0;
 
         foreach ($lines as $l) {
             $account = $accounts->get((int) ($l['account_id'] ?? 0));
@@ -131,6 +137,7 @@ class ManualPolizaService
 
             PolizaLine::create([
                 'poliza_id'     => $poliza->id,
+                'orden'         => $orden++,
                 'account_id'    => $account->id,
                 'numero_cuenta' => $account->numero_cuenta,
                 'nombre_cuenta' => $account->nombre,

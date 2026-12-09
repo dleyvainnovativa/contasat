@@ -65,12 +65,14 @@ class AperturaPolizaService
 
             $cargo = 0.0;
             $abono = 0.0;
+            $orden = 0;
 
             foreach ($rows as $row) {
                 [$c, $a] = $this->sides($row['account']->naturaleza, $row['saldo']);
 
                 PolizaLine::create([
                     'poliza_id'     => $poliza->id,
+                    'orden'         => $orden++,
                     'account_id'    => $row['account']->id,
                     'numero_cuenta' => $row['account']->numero_cuenta,
                     'nombre_cuenta' => $row['account']->nombre,

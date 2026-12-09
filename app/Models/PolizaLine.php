@@ -9,13 +9,13 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class PolizaLine extends Model
 {
     protected $fillable = [
-        'poliza_id', 'account_id', 'numero_cuenta', 'nombre_cuenta',
+        'poliza_id', 'orden', 'account_id', 'numero_cuenta', 'nombre_cuenta',
         'concepto', 'uuid', 'cargo', 'abono',
     ];
 
     protected function casts(): array
     {
-        return ['cargo' => 'decimal:2', 'abono' => 'decimal:2'];
+        return ['orden' => 'integer', 'cargo' => 'decimal:2', 'abono' => 'decimal:2'];
     }
 
     public function poliza(): BelongsTo { return $this->belongsTo(Poliza::class); }

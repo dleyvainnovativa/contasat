@@ -46,7 +46,12 @@
     .mp-diff.bad { color: var(--danger, #e5484d); }
     .mp-actions { display: flex; justify-content: space-between; align-items: center; margin-top: 1rem; }
     .mp-errors { border: 1px solid var(--danger, #e5484d); border-radius: var(--radius-lg); padding: .6rem .9rem; margin-bottom: 1rem; color: var(--danger, #e5484d); font-size: 13px; }
-    .mp-col-acc { width: 40%; } .mp-col-con { width: 28%; } .mp-col-amt { width: 12%; } .mp-col-x { width: 84px; white-space: nowrap; }
+    .mp-col-h { width: 26px; text-align: center; }
+    .mp-col-acc { width: 38%; } .mp-col-con { width: 26%; } .mp-col-amt { width: 13%; } .mp-col-x { width: 84px; white-space: nowrap; }
+    .mp-handle { cursor: grab; user-select: none; color: var(--muted); font-size: 16px; line-height: 1; }
+    .mp-row.mp-dragging { opacity: .45; }
+    .mp-calc-pad { display: grid; grid-template-columns: repeat(4, 1fr); gap: .35rem; }
+    .mp-calc-pad button { padding: .55rem 0; font-size: 15px; }
 </style>
 
 <div class="mp-wrap">
@@ -110,6 +115,7 @@
             <table class="mp-grid">
                 <thead>
                     <tr>
+                        <th class="mp-col-h"></th>
                         <th class="mp-col-acc">Cuenta</th>
                         <th class="mp-col-con">Concepto del movimiento</th>
                         <th class="mp-col-amt" style="text-align:right;">Cargo</th>
@@ -120,12 +126,23 @@
                 <tbody id="mpLines">
                     @foreach ($initialLines as $i => $l)
                     <tr class="mp-row">
+                        <td class="mp-col-h"><span class="mp-handle" title="Arrastrar para reordenar">≡</span></td>
                         <td class="mp-col-acc">
                             <select class="form-select mp-acc" data-account="{{ $l['account_id'] ?? '' }}">{!! $accountOptions !!}</select>
                         </td>
                         <td class="mp-col-con"><input type="text" class="form-control mp-con" maxlength="255" value="{{ $l['concepto'] ?? '' }}"></td>
-                        <td class="mp-col-amt num"><input type="number" step="0.01" min="0" class="form-control mp-cargo" value="{{ $l['cargo'] ?? '' }}"></td>
-                        <td class="mp-col-amt num"><input type="number" step="0.01" min="0" class="form-control mp-abono" value="{{ $l['abono'] ?? '' }}"></td>
+                        <td class="mp-col-amt num">
+                            <div class="input-group input-group-sm">
+                                <input type="number" step="0.01" min="0" class="form-control mp-cargo" value="{{ $l['cargo'] ?? '' }}">
+                                <button type="button" class="btn btn-soft mp-calc" tabindex="-1" title="Calculadora">🧮</button>
+                            </div>
+                        </td>
+                        <td class="mp-col-amt num">
+                            <div class="input-group input-group-sm">
+                                <input type="number" step="0.01" min="0" class="form-control mp-abono" value="{{ $l['abono'] ?? '' }}">
+                                <button type="button" class="btn btn-soft mp-calc" tabindex="-1" title="Calculadora">🧮</button>
+                            </div>
+                        </td>
                         <td class="mp-col-x">
                             <button type="button" class="btn btn-soft btn-sm mp-adj" title="Ajustar diferencia en esta partida">⇄</button>
                             <button type="button" class="btn btn-soft btn-sm mp-del" title="Quitar">✕</button>
@@ -156,6 +173,44 @@
         </div>
     </form>
 </div>
+
+<div class="modal fade" id="mpCalcModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-sm modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" style="font-size:15px;">Calculadora</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            </div>
+            <div class="modal-body">
+                <input type="text" id="mpCalcDisplay" class="form-control mb-2" readonly value="0"
+                       style="text-align:right; font-size:18px; font-variant-numeric:tabular-nums;">
+                <div class="mp-calc-pad">
+                    <button type="button" class="btn btn-soft" data-k="7">7</button>
+                    <button type="button" class="btn btn-soft" data-k="8">8</button>
+                    <button type="button" class="btn btn-soft" data-k="9">9</button>
+                    <button type="button" class="btn btn-soft" data-k="/">÷</button>
+                    <button type="button" class="btn btn-soft" data-k="4">4</button>
+                    <button type="button" class="btn btn-soft" data-k="5">5</button>
+                    <button type="button" class="btn btn-soft" data-k="6">6</button>
+                    <button type="button" class="btn btn-soft" data-k="*">×</button>
+                    <button type="button" class="btn btn-soft" data-k="1">1</button>
+                    <button type="button" class="btn btn-soft" data-k="2">2</button>
+                    <button type="button" class="btn btn-soft" data-k="3">3</button>
+                    <button type="button" class="btn btn-soft" data-k="-">−</button>
+                    <button type="button" class="btn btn-soft" data-k="0">0</button>
+                    <button type="button" class="btn btn-soft" data-k=".">.</button>
+                    <button type="button" class="btn btn-soft" data-k="C">C</button>
+                    <button type="button" class="btn btn-soft" data-k="+">+</button>
+                    <button type="button" class="btn btn-brand" data-k="=" style="grid-column: span 4;">=</button>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-soft" data-bs-dismiss="modal">Cerrar</button>
+                <button type="button" class="btn btn-brand" id="mpCalcInsert">Insertar</button>
+            </div>
+        </div>
+    </div>
+</div>
 @endsection
 
 @push('scripts')
@@ -165,6 +220,12 @@
     const addBtn  = document.getElementById('mpAddRow');
     const optsHtml = {!! json_encode($accountOptions) !!};
     let rowIndex = 0;
+    let dragging = null;
+    let calcTarget = null;
+    let calcExpr = '';
+    const calcModalEl = document.getElementById('mpCalcModal');
+    const calcModal   = (calcModalEl && window.bootstrap) ? new bootstrap.Modal(calcModalEl) : null;
+    const calcDisplay = document.getElementById('mpCalcDisplay');
 
     function money(v) { return (Math.round((parseFloat(v) || 0) * 100) / 100); }
 
@@ -212,6 +273,25 @@
         abono.addEventListener('input', () => { if (money(abono.value) > 0) cargo.value = ''; recalc(); });
         sel.addEventListener('change', recalc);
 
+        // Drag handle: enable row dragging only while the handle is held.
+        const handle = row.querySelector('.mp-handle');
+        if (handle) {
+            handle.addEventListener('mousedown', () => row.setAttribute('draggable', 'true'));
+            handle.addEventListener('mouseup', () => row.removeAttribute('draggable'));
+        }
+        row.addEventListener('dragstart', () => { dragging = row; row.classList.add('mp-dragging'); });
+        row.addEventListener('dragend', () => {
+            dragging = null;
+            row.classList.remove('mp-dragging');
+            row.removeAttribute('draggable');
+            reindex(); recalc();
+        });
+
+        // Calculator button on each amount field.
+        row.querySelectorAll('.mp-calc').forEach(btn => {
+            btn.addEventListener('click', () => openCalc(btn.closest('.input-group').querySelector('input')));
+        });
+
         // Ajustar: make THIS partida the balancing one, so the póliza cuadres.
         row.querySelector('.mp-adj').addEventListener('click', () => {
             let otherCargo = 0, otherAbono = 0;
@@ -237,13 +317,65 @@
         const tr = document.createElement('tr');
         tr.className = 'mp-row';
         tr.innerHTML =
+            `<td class="mp-col-h"><span class="mp-handle" title="Arrastrar para reordenar">≡</span></td>` +
             `<td class="mp-col-acc"><select class="form-select mp-acc" data-account="">${optsHtml}</select></td>` +
             `<td class="mp-col-con"><input type="text" class="form-control mp-con" maxlength="255"></td>` +
-            `<td class="mp-col-amt num"><input type="number" step="0.01" min="0" class="form-control mp-cargo"></td>` +
-            `<td class="mp-col-amt num"><input type="number" step="0.01" min="0" class="form-control mp-abono"></td>` +
+            `<td class="mp-col-amt num"><div class="input-group input-group-sm"><input type="number" step="0.01" min="0" class="form-control mp-cargo"><button type="button" class="btn btn-soft mp-calc" tabindex="-1" title="Calculadora">🧮</button></div></td>` +
+            `<td class="mp-col-amt num"><div class="input-group input-group-sm"><input type="number" step="0.01" min="0" class="form-control mp-abono"><button type="button" class="btn btn-soft mp-calc" tabindex="-1" title="Calculadora">🧮</button></div></td>` +
             `<td class="mp-col-x"><button type="button" class="btn btn-soft btn-sm mp-adj" title="Ajustar diferencia en esta partida">⇄</button> <button type="button" class="btn btn-soft btn-sm mp-del" title="Quitar">✕</button></td>`;
         tbody.appendChild(tr);
         initRow(tr); reindex(); recalc();
+    }
+
+    // Row drag-and-drop ordering: move the dragged row under the cursor; the new
+    // DOM order is what POSTs (reindex), so the server stores it as `orden`.
+    tbody.addEventListener('dragover', (e) => {
+        if (!dragging) return;
+        e.preventDefault();
+        const rows = [...tbody.querySelectorAll('.mp-row:not(.mp-dragging)')];
+        const after = rows.find(r => {
+            const box = r.getBoundingClientRect();
+            return e.clientY < box.top + box.height / 2;
+        });
+        if (after) tbody.insertBefore(dragging, after);
+        else tbody.appendChild(dragging);
+    });
+
+    // Calculator — inserts its result into whichever amount field opened it.
+    function openCalc(target) {
+        calcTarget = target;
+        calcExpr = (money(target.value) > 0) ? String(money(target.value)) : '';
+        renderCalc();
+        if (calcModal) calcModal.show();
+    }
+    function renderCalc() {
+        calcDisplay.value = calcExpr === '' ? '0' : calcExpr.replace(/\*/g, '×').replace(/\//g, '÷');
+    }
+    function calcValue() {
+        if (calcExpr.trim() === '' || !/^[0-9+\-*/.() ]+$/.test(calcExpr)) return null;
+        try {
+            const v = Function('"use strict";return (' + calcExpr + ')')();
+            return (typeof v === 'number' && isFinite(v)) ? v : null;
+        } catch (e) { return null; }
+    }
+    if (calcModalEl) {
+        calcModalEl.querySelectorAll('.mp-calc-pad [data-k]').forEach(b => {
+            b.addEventListener('click', () => {
+                const k = b.getAttribute('data-k');
+                if (k === 'C') calcExpr = '';
+                else if (k === '=') { const v = calcValue(); calcExpr = (v === null) ? '' : String(Math.round(v * 100) / 100); }
+                else calcExpr += k;
+                renderCalc();
+            });
+        });
+        document.getElementById('mpCalcInsert').addEventListener('click', () => {
+            const v = calcValue();
+            if (v !== null && calcTarget) {
+                calcTarget.value = (Math.round(v * 100) / 100).toFixed(2);
+                calcTarget.dispatchEvent(new Event('input', { bubbles: true }));
+            }
+            if (calcModal) calcModal.hide();
+        });
     }
 
     // Initialize the server-rendered rows.

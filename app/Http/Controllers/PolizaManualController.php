@@ -4,7 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Poliza;
 use App\Services\ManualPolizaService;
-use App\Services\PolizaReversaService;
+use App\Services\PolizaCancelService;
 use App\Services\WorkContext;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\RedirectResponse;
@@ -18,15 +18,15 @@ use Illuminate\View\View;
  * Manual póliza capture (pólizas de diario). A COI-style form: header
  * (tipo SAT / fecha / concepto) plus partidas (cuenta / concepto / cargo / abono),
  * saved as a borrador or guardada. The date is free (routes to its own period).
- * Manual pólizas are editable (draft or guardada) except their tipo and numbers;
- * auto-generated pólizas are corrected with a reversa.
+ * Any póliza (manual or auto) is editable unless cancelled, except its tipo and
+ * numbers. A posted póliza is cancelled (zeroed) rather than deleted.
  */
 class PolizaManualController extends Controller
 {
     public function __construct(
         private readonly WorkContext $context,
         private readonly ManualPolizaService $service,
-        private readonly PolizaReversaService $reversas,
+        private readonly PolizaCancelService $cancels,
     ) {}
 
     public function create(): View|RedirectResponse
@@ -92,7 +92,7 @@ class PolizaManualController extends Controller
     }
 
     /** Reverse a posted póliza (auto or manual): cancels it and books its mirror. */
-    public function reverse(Poliza $poliza): RedirectResponse
+    public function cancel(Poliza $poliza): RedirectResponse
     {
         if (! $this->context->hasPeriod()) {
             return $this->noContext();
@@ -100,18 +100,19 @@ class PolizaManualController extends Controller
         if ($poliza->client_id !== $this->context->client()->id) {
             abort(404);
         }
-        if (! $poliza->canReverse()) {
+        if (! $poliza->canCancel()) {
             return redirect()->route('asientos.index')->with('toast', [
                 'type'    => 'warning',
-                'message' => 'Solo se puede reversar una póliza guardada que no sea ya una reversa.',
+                'message' => 'Solo se puede cancelar una póliza guardada.',
             ]);
         }
 
-        $reversa = $this->reversas->reverse($poliza, (int) auth()->id());
+        $numero = $poliza->numero_poliza;
+        $this->cancels->cancel($poliza);
 
         return redirect()->route('asientos.index')->with('toast', [
             'type'    => 'success',
-            'message' => "Póliza reversada. Se generó la reversa {$reversa->numero_poliza}.",
+            'message' => "Póliza {$numero} cancelada; sus importes quedaron en cero.",
         ]);
     }
 
@@ -125,7 +126,7 @@ class PolizaManualController extends Controller
         if (! $poliza->isBorrador()) {
             return redirect()->route('asientos.index')->with('toast', [
                 'type'    => 'warning',
-                'message' => 'Solo se puede descartar un borrador. Una póliza guardada se corrige o se reversa.',
+                'message' => 'Solo se puede descartar un borrador. Una póliza guardada se edita o se cancela.',
             ]);
         }
 
@@ -172,7 +173,7 @@ class PolizaManualController extends Controller
         if (! $poliza->isEditable()) {
             return redirect()->route('asientos.index')->with('toast', [
                 'type'    => 'warning',
-                'message' => 'Solo las pólizas manuales pueden editarse. Las automáticas y canceladas se corrigen con una reversa.',
+                'message' => 'Una póliza cancelada no puede editarse.',
             ]);
         }
 

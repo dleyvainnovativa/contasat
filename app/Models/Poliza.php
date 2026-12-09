@@ -99,7 +99,7 @@ class Poliza extends Model
     }
     public function lines(): HasMany
     {
-        return $this->hasMany(PolizaLine::class);
+        return $this->hasMany(PolizaLine::class)->orderBy('orden')->orderBy('id');
     }
 
     public function capturadoPor(): BelongsTo
@@ -120,31 +120,34 @@ class Poliza extends Model
     }
 
     /**
-     * The human-readable póliza number: tipo SAT + fecha (yyyymmdd), e.g.
-     * "Ig20261202". Derived from the current date, so it follows a date edit.
+     * The póliza number: tipo SAT + the period's año/mes + the monthly consecutive,
+     * zero-padded to 4, e.g. "Ig202612-0007". Built from the period (frozen) and
+     * the consecutive (frozen), so it's stable even if the fecha is later edited.
+     * Null until the póliza is numbered (a borrador has no consecutivo yet).
      */
     public function getNumeroPolizaAttribute(): ?string
     {
-        if (! $this->tipo_sat || ! $this->fecha) {
+        if (! $this->tipo_sat || ! $this->consecutivo_mensual || ! $this->period) {
             return null;
         }
 
-        return $this->tipo_sat . $this->fecha->format('Ymd');
+        return sprintf(
+            '%s%04d%02d-%04d',
+            $this->tipo_sat,
+            $this->period->year,
+            $this->period->month,
+            $this->consecutivo_mensual,
+        );
     }
 
     /**
-     * The unique identifier for contabilidad electrónica (NumUnIdenPol):
-     * numero_poliza + the monthly consecutive, e.g. "Ig20261202-7". Unique per
-     * client because the monthly consecutive is. Falls back to num_iden for rows
-     * that predate the consecutive scheme.
+     * The identifier for contabilidad electrónica (NumUnIdenPol). numero_poliza is
+     * already unique per client (it carries the monthly consecutive), so it is used
+     * directly; falls back to num_iden for rows that predate the scheme.
      */
     public function getNumIdenSatAttribute(): ?string
     {
-        if ($this->numero_poliza && $this->consecutivo_mensual) {
-            return $this->numero_poliza . '-' . $this->consecutivo_mensual;
-        }
-
-        return $this->num_iden;
+        return $this->numero_poliza ?? $this->num_iden;
     }
 
     /** True when the date was changed after the póliza was first numbered. */
@@ -160,10 +163,10 @@ class Poliza extends Model
         return $query->where('origen', 'manual');
     }
 
-    /** Pólizas that count for the books: everything except drafts. */
+    /** Pólizas that count for the books: everything except drafts and cancelled. */
     public function scopePosted($query)
     {
-        return $query->where('estado', '!=', 'borrador');
+        return $query->whereNotIn('estado', ['borrador', 'cancelada']);
     }
 
     public function isManual(): bool
@@ -191,21 +194,20 @@ class Poliza extends Model
         return $this->estado === 'cancelada';
     }
 
-    /** A posted póliza that isn't itself a reversa can be reversed. */
-    public function canReverse(): bool
+    /** A guardada póliza (manual or auto) can be cancelled; a cancelled one can't. */
+    public function canCancel(): bool
     {
-        return $this->isGuardada() && ! $this->isReversa();
+        return $this->isGuardada();
     }
 
     /**
-     * Manual pólizas are editable (draft or guardada) — except their tipo and
-     * identifiers, which the form locks. Auto-generated pólizas (facturas,
-     * conciliación, apertura) regenerate from their source and are corrected with
-     * a reversa, not edited. A cancelled póliza is closed.
+     * Any póliza that isn't cancelled is editable (manual and auto alike) — except
+     * its tipo and identifiers, which the form locks. A cancelled póliza is closed.
+     * Note: re-generating an auto póliza from its source overwrites manual edits.
      */
     public function isEditable(): bool
     {
-        return $this->isManual() && ! $this->isCancelada();
+        return ! $this->isCancelada();
     }
 
     public function tipoLabel(): string

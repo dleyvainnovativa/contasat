@@ -371,8 +371,8 @@ class ProvisionCobroService
         $cargo = 0.0;
         $abono = 0.0;
 
-        foreach ($lines as $l) {
-            PolizaLine::create(['poliza_id' => $poliza->id] + $l);
+        foreach ($lines as $i => $l) {
+            PolizaLine::create(['poliza_id' => $poliza->id, 'orden' => $i] + $l);
             $cargo += $l['cargo'];
             $abono += $l['abono'];
         }

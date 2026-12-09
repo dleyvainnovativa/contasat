@@ -44,7 +44,7 @@ class PolizaSummaryController extends Controller
             ->when($satFilter, fn ($q) => $q->where('tipo_sat', $satFilter));
 
         $query = $base()
-            ->with('invoice:id,serie,folio,receptor_nombre,receptor_rfc,emisor_nombre,emisor_rfc,tipo')
+            ->with(['period', 'invoice:id,serie,folio,receptor_nombre,receptor_rfc,emisor_nombre,emisor_rfc,tipo'])
             ->orderBy('fecha')
             ->orderBy('id');
 

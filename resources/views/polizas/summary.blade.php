@@ -175,11 +175,11 @@
                     @unless($pol->isBorrador())
                     <a href="{{ route('asientos.pdf', $pol) }}" target="_blank" class="btn btn-soft btn-sm" title="Descargar PDF">PDF</a>
                     @endunless
-                    @if($pol->canReverse())
-                    <form method="POST" action="{{ route('asientos.reversa', $pol) }}" style="display:inline;"
-                          onsubmit="return confirm('Se cancelará esta póliza y se generará su reversa. ¿Continuar?');">
+                    @if($pol->canCancel())
+                    <form method="POST" action="{{ route('asientos.cancelar', $pol) }}" style="display:inline;"
+                          onsubmit="return confirm('Se cancelará esta póliza y sus importes quedarán en cero. ¿Continuar?');">
                         @csrf
-                        <button type="submit" class="btn btn-soft btn-sm">Reversar</button>
+                        <button type="submit" class="btn btn-soft btn-sm">Cancelar</button>
                     </form>
                     @endif
                     @if($pol->isBorrador())
